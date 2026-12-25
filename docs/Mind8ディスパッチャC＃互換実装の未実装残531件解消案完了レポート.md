@@ -666,3 +666,932 @@
 ### 次の作業
 
 `0x01FB`以降の文字列操作を続ける。未実装残は242件。
+
+## 区切り4-19: Svar文字列操作
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 作業再開時の照合で、レポートの前回時点には記載されていなかった `0x01FB`〜`0x0202` の8 opcodeについて、登録・実処理・個別期待値テストが既にソースに存在することを確認し、分類を反映した。
+- 正規 `c_words.tbl` と既存ハンドラーを照合し、未登録だった19 opcode (`0x0203`〜`0x020B`、`0x020D`〜`0x0212`、`0x0215`〜`0x0218`) を登録した。文字数切出し、位置区切り、範囲削除、左右空白除去、単語切出し、文字選択、範囲取得、文字／部分文字列検索を処理する。
+- 既存ハンドラーを使いつつ、Svar descriptorのメモリ配置とdata stack引数の形式を区別してテストした。Shift-JIS文字数・byte長、区切り文字の除去、Svar参照の更新、戻り値のアドレス／長さと検索位置を確認した。
+- 登録監査がこれらの正当なC/C#関数名差を認識するよう、opcodeごとの明示的なhandler aliasを照合ツールへ追加した。
+- `0x020C` (`Mind_tangoKiridasi`)、`0x0213`・`0x0214` はこの区切りで登録していない。正規関数の契約と適切な実処理を別途確認する。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 215 |
+| 実装済未検証 | 137 |
+| 実装済検証済 | 391 |
+| 合計 | 743 |
+| C#登録数 | 528 |
+| 正規表に対する未登録数 | 215 |
+
+27 opcodeを実装済検証済へ反映した。未登録番号は `0x020C`、`0x0213`〜`0x0214`、`0x0219`以降などに残る。
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **98/98成功**。Svar個別テスト、既存fixture、C kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録528件、未登録215件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+`0x020C` と `0x0213`〜`0x0214` の正規C処理・引数契約を確認し、実処理を登録する。その後 `0x0219`以降の文字列削除・取得系へ進む。未実装残は215件。
+
+## 区切り4-20: Svar byte範囲の取得
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `2ker3.c` の `S_baitoRetuWoEru`／`S_baitoRetuMigiWoEru` を確認し、`0x0213`・`0x0214` を追加実装・登録した。
+- データstackから要求byte数を読み、AccessPointer上のSvar descriptorから先頭／末尾の範囲を返す。要求byte数はSvarの長さでclampし、元descriptorを変更しない契約をテストした。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 213 |
+| 実装済未検証 | 137 |
+| 実装済検証済 | 393 |
+| 合計 | 743 |
+| C#登録数 | 530 |
+| 正規表に対する未登録数 | 213 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **98/98成功**。Svar byte範囲の通常・要求長超過のケースを含み、既存fixtureとC kernel比較も成功。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録530件、未登録213件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+`0x020C Mind_tangoKiridasi` は通常の単語切出しと異なるMind固有の空白・区切り判定を実装する。C側のseparator契約を確認してから登録し、その後 `0x0219`以降へ進む。未実装残は213件。
+
+## 区切り4-21: Mind専用単語切出し
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `2ker3.c` の `Mind_tangoKiridasi`、`countSpacerMind`、`countWordMind` とseparator定義を確認し、`0x020C` を実装・登録した。通常の単語切出しと異なり、先頭空白を飛ばした後の区切り文字は単独tokenとして返し、元Svarからは削除しない。通常語はASCII/SJIS空白またはseparatorまでを返して消費する。
+- ASCII `()[]`、Shift-JISの `0x8169` 等の区切りを文字境界で扱い、空文字・空白のみ・区切りのみ・通常語の戻り範囲とSvar descriptor更新をテストした。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 212 |
+| 実装済未検証 | 137 |
+| 実装済検証済 | 394 |
+| 合計 | 743 |
+| C#登録数 | 531 |
+| 正規表に対する未登録数 | 212 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **98/98成功**。Mind separatorと空入力の各ケース、既存fixture、C kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録531件、未登録212件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+`0x0219`以降のSvar文字列検索結果に対する左右削除・byte数返却と、文字列取得をC処理と照合して進める。未実装残は212件。
+
+## 区切り4-22: Svarアドレス範囲の削除・byte数
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `2ker3.c` の `0x0219`〜`0x021D` の処理を確認し、Svarの指定位置までの削除、左側byte数、指定範囲の後から末尾までの削除／byte数、および指定アドレスから末尾までのbyte数を実装・登録した。
+- C処理どおりのSvar descriptor更新とquad返却を検証した。タグ付きアドレスの差分は同一メモリ領域内だけ許可し、領域をまたぐ入力は明示的に例外とする。
+- テストで文字列先頭・内部位置・末尾範囲、元Svarを保持するbyte数照会、異なるメモリ領域の拒否を確認した。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 207 |
+| 実装済未検証 | 137 |
+| 実装済検証済 | 399 |
+| 合計 | 743 |
+| C#登録数 | 536 |
+| 正規表に対する未登録数 | 207 |
+
+### 検証
+
+- `dotnet build --no-restore --nologo -m:1 tests\McodeLoaderTests.csproj` — 成功。警告0、エラー0。
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **98/98成功**。全既存fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録536件、未登録207件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+`0x0220`以降のUnicode文字列機能へ進む。未実装残は205件。
+
+## 区切り4-23: stack上Svarのbyte範囲取得
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `2ker4.c` の `baitoRetuToridasi`・`baitoRetuMigiToridasi` を確認し、`0x021E`・`0x021F` を実装・登録した。stack上のSvar pairとquad要求byte数を受け取り、先頭／末尾の指定範囲を新しいSvar pairとして返す。
+- Svar descriptor参照を使う `0x0213`・`0x0214` とは異なり、入力pairをstackから消費する契約を維持した。要求byte数が元文字列長を超える場合のclampと右側rangeのaddressをテストした。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 205 |
+| 実装済未検証 | 137 |
+| 実装済検証済 | 401 |
+| 合計 | 743 |
+| C#登録数 | 538 |
+| 正規表に対する未登録数 | 205 |
+
+### 検証
+
+- `dotnet build --no-restore --nologo -m:1 tests\McodeLoaderTests.csproj` — 成功。警告0、エラー0。
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **98/98成功**。byte範囲の左右取得・要求長clampを含み、全fixtureとC kernel比較を通過。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録538件、未登録205件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+`0x0220` `zzUCtoS` とUnicode文字列opcode群へ進む。未実装残は204件。
+
+## 区切り4-24: Unicode文字のSvar化
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `2kerU.c` の `zzUCtoS` を確認し、`0x0220` を実装・登録した。Unicode文字はUCS-2 little-endianの2byteとして扱い、元のstack上のcharacterを変更せず、そのbyte領域を指すSvar addressとlength 2を返す。
+- ASCII文字とU+3042を使い、返却されたstack addressの2byte、length、および元character保持を個別に照合した。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 204 |
+| 実装済未検証 | 137 |
+| 実装済検証済 | 402 |
+| 合計 | 743 |
+| C#登録数 | 539 |
+| 正規表に対する未登録数 | 204 |
+
+### 検証
+
+- `dotnet build --no-restore --nologo -m:1 tests\McodeLoaderTests.csproj` — 成功。警告0、エラー0。
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **99/99成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録539件、未登録204件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+
+## 区切り4-26: Unicode文字列のJvar格納
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `2kerU.c` の `u_mojiretuJittaiWoIre`・`u_popJvar_0` を確認し、`0x0223` を実装・登録した。stackからsource Svarとtarget address/capacityを受け取り、Jvarのlengthとleft marginを設定してUnicode bytesを格納する。
+- 容量がsource length未満の場合に上限を2byte境界へ切り下げ、sourceの先頭から格納する動作を確認した。capacity4とcapacity3をテストした。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 201 |
+| 実装済未検証 | 137 |
+| 実装済検証済 | 405 |
+| 合計 | 743 |
+| C#登録数 | 542 |
+| 正規表に対する未登録数 | 201 |
+
+### 検証
+
+- `dotnet build --no-restore --nologo -m:1 tests\McodeLoaderTests.csproj` — 成功。警告0、エラー0。
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **101/101成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録542件、未登録201件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+`0x0228`以降のUnicode文字列追加を、各C helperのcapacity契約を確認しながら進める。未実装残は197件。
+
+## 区切り4-27: Unicode一文字の左右追加
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `2kerU.c` の `u_itiMojiTuika`・`u_itiMojiTuikaForJinfo`・`u_itiMojiHigaTuika`・`u_itiMojiHigaTuikaForJinfo` を確認し、`0x0224`〜`0x0227` を実装・登録した。
+- Jvar直指定とJinfo descriptorの両形式でUnicode 16bit characterをUCS-2LEの2byteとして追加した。右追加はright marginが2byte以上、左追加はleft marginが2byte以上ある場合のみ内容・length・marginを更新する。
+- 4 opcodeすべてでUTF-16LE文字byte列、lengthとleft margin、stack消費を期待値照合した。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 197 |
+| 実装済未検証 | 137 |
+| 実装済検証済 | 409 |
+| 合計 | 743 |
+| C#登録数 | 546 |
+| 正規表に対する未登録数 | 197 |
+
+### 検証
+
+- `dotnet build --no-restore --nologo -m:1 tests\McodeLoaderTests.csproj` — 成功。警告0、エラー0。
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **102/102成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録546件、未登録197件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+次の区切りでは`0x0232`〜`0x0237`のUnicode一文字切出しを進める。未実装残は187件。
+
+## 区切り4-28: Unicode文字列の左右追加
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `2kerU.c` の `u_tuika`・`u_tuikaForJinfo`・`u_higaTuika`・`u_higaTuikaForJinfo` と左右追加helperを確認し、`0x0228`〜`0x022B` を実装・登録した。
+- Jvar直指定とJinfo descriptorの各形式で、Unicode sourceを右側／左側へbyte単位で追加する。右margin・left marginによる切詰め、空きがない場合の無更新、追加後のlengthとleft marginをC側helperに合わせた。
+- 右追加では上限を超えるsource lengthをright marginの偶数byte分までに切詰め、左追加ではsource末尾からleft marginに収まる偶数byte分を保持するケースを検証した。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 193 |
+| 実装済未検証 | 137 |
+| 実装済検証済 | 413 |
+| 合計 | 743 |
+| C#登録数 | 550 |
+| 正規表に対する未登録数 | 193 |
+
+### 検証
+
+- `dotnet build --no-restore --nologo -m:1 tests\McodeLoaderTests.csproj` — 成功。警告0、エラー0。
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **103/103成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録550件、未登録193件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+`0x022C`以降のUnicode一文字削除・切出しへ進む。未実装残は193件。
+
+## 区切り4-25: Unicode文字列の長さ制限
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `2kerU.c` の `u_sentoKetasuSeigen`・`u_matubiKetasuSeigen` と `u_limitLength` を確認し、`0x0221`・`0x0222` を実装・登録した。上限を超える場合はbyte上限を2の倍数に切り下げ、先頭側制限では先頭byte範囲を除き、末尾側制限では末尾を除く。変更有無をquad booleanで返す。
+- ASCIIとUCS-2LE文字の混在、上限超過、上限が文字列長より大きい場合、0byte上限を照合し、Svar address/lengthと返却flagを検証した。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 202 |
+| 実装済未検証 | 137 |
+| 実装済検証済 | 404 |
+| 合計 | 743 |
+| C#登録数 | 541 |
+| 正規表に対する未登録数 | 202 |
+
+### 検証
+
+- `dotnet build --no-restore --nologo -m:1 tests\McodeLoaderTests.csproj` — 成功。警告0、エラー0。
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **100/100成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録541件、未登録202件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+## 区切り4-29: Unicode一文字の左右削除
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `2kerU.c` のUnicode一文字左右削除helperを確認し、`0x022C`〜`0x0231`を実装・登録した。JvarとJinfoではlengthを2byte減らし、左削除時のみleft marginを2byte増やす。Svarではlengthを2byte減らし、左削除時のみaddressを2byte進める。
+- lengthが2byte未満の場合にJvar/Svar/Jinfoの各形式で無変更となること、通常時の左右削除でlength・address・marginが正しいことを確認した。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 187 |
+| 実装済未検証 | 137 |
+| 実装済検証済 | 419 |
+| 合計 | 743 |
+| C#登録数 | 556 |
+| 正規表に対する未登録数 | 187 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **104/104成功**。Unicode一文字削除のJvar/Svar/Jinfo、左右、lengthが0/1の場合を含む。全fixtureとC kernel比較を通過。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録556件、未登録187件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+`0x0232`〜`0x0237`のUnicode一文字切出しを、C helperの返値・Svar/Jvar/Jinfo更新契約に合わせて実装する。未実装残は187件。
+
+## 区切り4-30: Unicode文字数指定の左右切出し
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `2kerU.c` の `u_kiridasiForJvar`・`u_kiridasi`・`u_kiridasiForJinfo` と左右切出しhelper、`u_countMojisu`を確認し、`0x0232`〜`0x0237`を実装・登録した。
+- 要求文字数をUnicode 2byte単位の要求byte数へ変換し、元のlengthを上限にclampする。左切出しは先頭範囲を戻り値へpushしてsourceのlength/address/left marginを更新し、右切出しは末尾範囲を返してlengthを縮める。
+- Jvar/Svar/Jinfoの左右各opcodeで1文字と要求超過を検証し、lengthが0または1の場合の一文字切出しの0返却・無変更も検証した。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 181 |
+| 実装済未検証 | 137 |
+| 実装済検証済 | 425 |
+| 合計 | 743 |
+| C#登録数 | 562 |
+| 正規表に対する未登録数 | 181 |
+
+### 検証
+
+- `dotnet build --no-restore --nologo -m:1 tests\McodeLoaderTests.csproj` — 成功。警告0、エラー0。
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **105/105成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録562件、未登録181件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+`0x0238`〜`0x023D`のUnicode文字数指定による左右切出しを実装する。未実装残は181件。
+
+## 区切り4-31: Unicode文字数指定の左右切出し
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `2kerU.c` のUnicode `u_countMojisu`と左右切出しhelperを確認し、`0x0238`〜`0x023D`を実装・登録した。要求文字数を2byte単位へ変換し、文字列長までclampして戻り値のaddress/lengthを返す。
+- 左切出しでは元文字列の先頭範囲を戻り値にし、Svar addressまたはJvar/Jinfoのlengthとleft marginを更新する。右切出しでは末尾範囲を戻り値にし、残ったprefixのlengthを保つ。
+- Jvar/Svar/Jinfoの左右各opcodeで要求0、1文字、文字列長を超える要求を検証し、出力範囲とsource descriptor/header、stack shapeを確認した。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 175 |
+| 実装済未検証 | 137 |
+| 実装済検証済 | 431 |
+| 合計 | 743 |
+| C#登録数 | 568 |
+| 正規表に対する未登録数 | 175 |
+
+### 検証
+
+- `dotnet build --no-restore --nologo -m:1 tests\McodeLoaderTests.csproj` — 成功。警告0、エラー0。
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **106/106成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録568件、未登録175件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+`0x023E`〜`0x0240`のUnicode区切り位置処理をC側helperに合わせて実装する。未実装残は175件。
+
+## 区切り4-32: Unicode区切り位置処理
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `2kerU.c` の `u_bundan_0` と3つのJvar/Svar/Jinfo wrapperを確認し、`0x023E`〜`0x0240`を実装・登録した。
+- 位置0では空prefixを返して無変更、位置1では空prefixを返して先頭UCS-2単位を削除、位置2以降では位置直前のprefixを返し、そのprefixと次の1文字をsourceから除去する。lengthが2byte未満の場合は空prefixを返して無変更。
+- Jvar/Svar/Jinfoそれぞれで位置0・1・2・文字列長を超える位置、短い文字列を確認し、返却address/lengthとsource length/address/left marginを照合した。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 172 |
+| 実装済未検証 | 137 |
+| 実装済検証済 | 434 |
+| 合計 | 743 |
+| C#登録数 | 571 |
+| 正規表に対する未登録数 | 172 |
+
+### 検証
+
+- `dotnet build --no-restore --nologo -m:1 tests\McodeLoaderTests.csproj` — 成功。警告0、エラー0。
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **107/107成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録571件、未登録172件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+`0x0241`〜`0x0246`のUnicode文字数指定による左右削除を実装する。未実装残は172件。
+
+## 区切り4-33: Unicode文字数指定の左右削除
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `2kerU.c` の `u_sakujyo_Left_0`・`u_sakujyo_Right_0` とJvar/Svar/Jinfo wrapperを確認し、`0x0241`〜`0x0246`を実装・登録した。指定文字数を2byte単位へ変換し、文字列lengthまでclampして削除する。
+- Jvar/Jinfoではlengthを更新し、左削除時のみleft marginを増やす。Svarではlengthを更新し、左削除時のみaddressを進める。右削除では先頭address/marginを維持する。
+- 左右各opcodeでJvar/Svar/Jinfo形式を確認し、要求0・1・文字列長を超える要求でlength/address/marginおよびstack消費を期待値照合した。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 166 |
+| 実装済未検証 | 137 |
+| 実装済検証済 | 440 |
+| 合計 | 743 |
+| C#登録数 | 577 |
+| 正規表に対する未登録数 | 166 |
+
+### 検証
+
+- `dotnet build --no-restore --nologo -m:1 tests\McodeLoaderTests.csproj` — 成功。警告0、エラー0。
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **108/108成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録577件、未登録166件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+`0x0247`〜`0x024B`のUnicode文字数・文字取得opcodeを実装する。未実装残は166件。
+
+## 区切り4-34: Unicode文字数と文字取得
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `2kerU.c` の `u_mojisu`、`u_satanMoji`、`u_utanMoji`、左右の指定位置文字取得helperを確認し、`0x0247`〜`0x024B`を実装・登録した。
+- 文字数はlengthを2で割った整数、先頭・末尾文字はUCS-2LEの2byte、位置指定取得は1-based positionを左右から数えて2byte単位で選ぶ。position 0、範囲外、lengthが2byte未満の場合は0を返す。
+- ASCIIとUCS-2文字の混在、左右position、0・範囲外position、空または1byte文字列を期待値照合した。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 161 |
+| 実装済未検証 | 137 |
+| 実装済検証済 | 445 |
+| 合計 | 743 |
+| C#登録数 | 582 |
+| 正規表に対する未登録数 | 161 |
+
+### 検証
+
+- `dotnet build --no-restore --nologo -m:1 tests\McodeLoaderTests.csproj` — 成功。警告0、エラー0。
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **109/109成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録582件、未登録161件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+`0x024C`〜`0x024D`のUnicode文字数指定切出しを実装する。未実装残は161件。
+
+## 区切り4-35: Unicode文字数指定の左右切出し
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `2kerU.c` の `u_toridasi` と `u_migiToridasi` のスタック契約を確認し、`0x024C`〜`0x024D`を実装・登録した。入力のaddress/lengthとquad要求文字数から、Svar参照を更新せず、切出した領域のaddress/byte lengthを返す。
+- 要求文字数×2をlengthでclampし、lengthが奇数のケースもC側helperのbyte-count契約に合わせて検証した。
+- 左右切出し、0文字、過大要求、奇数byte lengthを期待値照合した。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 159 |
+| 実装済未検証 | 137 |
+| 実装済検証済 | 447 |
+| 合計 | 743 |
+| C#登録数 | 584 |
+| 正規表に対する未登録数 | 159 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **110/110成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録584件、未登録159件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+`0x024E`以降のUnicode検索opcodeを正規C実装と照合して進める。未実装残は159件。
+
+## 区切り4-36: Unicode文字・文字列検索
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `2kerU.c` の `u_itiMojiKensaku` と `u_kensaku_0` の契約を確認し、`0x024E`〜`0x024F`を実装・登録した。
+- 文字検索はUCS-2LE code unitの1-based位置を返す。文字列検索はexact matchの開始位置を1-basedで返し、成功時は既存の残り文字列opcodeが使うsuffix address/lengthも更新する。空key、長いkey、未一致は0を返す。
+- 混在したASCII/UCS-2文字列の検索位置、未一致、空key、検索成功後の残り文字列を期待値照合した。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 157 |
+| 実装済未検証 | 137 |
+| 実装済検証済 | 449 |
+| 合計 | 743 |
+| C#登録数 | 586 |
+| 正規表に対する未登録数 | 157 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **111/111成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録586件、未登録157件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+`0x0250`以降のUnicode Svar文字操作を正規C実装の契約に沿って進める。未実装残は157件。
+
+## 区切り4-37: Unicode Svar操作
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `2kerU.c` の `u_S_*`命令群を照合し、`0x0250`〜`0x0260`の17 opcodeを実装・登録した。Svar descriptorを直接更新する左右一文字削除・切出し、範囲切出し・区切り・削除、先頭末尾／位置指定文字取得、非破壊の文字数指定範囲取得、文字・文字列検索に対応した。
+- Svar descriptorのlength/address、返却quadとaddress-length stack pair、検索後のsuffix参照を全opcodeで検証した。
+- `0x0257`は既存`USakujyo`の名称衝突を避けるC側名対応wrapperに分け、C/C#名監査でも不一致がないことを確認した。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 140 |
+| 実装済未検証 | 137 |
+| 実装済検証済 | 466 |
+| 合計 | 743 |
+| C#登録数 | 603 |
+| 正規表に対する未登録数 | 140 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **112/112成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録603件、未登録140件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+`0x0262`以降の環境・時刻・メモリ・ファイル操作opcodeを正規C実装と照合して進める。未実装残は140件。
+
+## 区切り4-38: 環境変数検索
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `3ker.c` の `kankyoHensuNoKensaku_C`を確認し、`0x0262`を実装・登録した。Shift-JISのNUL終端keyを読み、値をcode領域にNUL終端Shift-JISで格納してaddressと成功flagを返す。未設定keyはC契約に合わせて空の2つのquadを返す。
+- code/data/stack各memory regionをNULまで読み、領域境界を越えた場合は既存memory accessの明示的な例外に任せる。
+- 成功時の値bytesとstack順、未設定時のゼロ結果をテスト。テスト後にプロセス環境を元の値へ復元した。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 139 |
+| 実装済未検証 | 137 |
+| 実装済検証済 | 467 |
+| 合計 | 743 |
+| C#登録数 | 604 |
+| 正規表に対する未登録数 | 139 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **113/113成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録604件、未登録139件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+`0x0265`〜`0x026C`のsignal/time opcodeをC契約と照合して進める。未実装残は139件。
+
+## 区切り4-39: 制御信号・時刻関数
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `3ker.c` のsignal/time関数と `osdefine.def` の `FTIME_SUPPORTED` 設定を確認し、`0x0265`〜`0x0267`・`0x0269`〜`0x026C`の7 opcodeを実装・登録した。既存の `0x0268` も含め、8 opcodeすべてを命令単位テストで確認した。
+- Ctrl+C / Ctrl+Break の抑止設定、受信フラグの一度だけの返却とreset、Ctrl+C通常動作の有効化を追加した。
+- `c_time_or_ftime` のquery/time/ftime各mode、`c_localtime` の年月日時分秒・曜日・DST情報、`c_ctime` のローカル時刻文字列を実装した。ftime対応は正規ビルド設定に合わせ、query modeで対応flagを返す。
+- 信号フラグと、時刻値・ミリ秒・localtimeの各quad結果・ctimeの書式／文字列長を確認するテストを2件追加した。合計テスト数は113件から115件になった。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 132 |
+| 実装済未検証 | 136 |
+| 実装済検証済 | 475 |
+| 合計 | 743 |
+| C#登録数 | 611 |
+| 正規表に対する未登録数 | 132 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **115/115成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録611件、未登録132件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+`0x026E`以降のconsole入力・メモリ・ファイル操作opcodeを正規C実装と照合して進める。未実装残は132件。
+
+## 区切り4-40: 動的メモリ確保・解放
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `3ker.c` の `c_malloc` / `c_free` 契約に合わせて、`0x026F`・`0x0270`を実装・登録した。サイズ不正または確保失敗時はNULLを返し、NULLポインターの解放はno-opとする。
+- 32bit M-codeアドレスとして扱える仮想heapを [MCodePointer.cs](../MCodePointer.cs) に追加した。割当て領域はM-code本体とは分離し、解放済み領域を再利用する。領域外・解放済みアドレスの読み書きは拒否し、M-code再ロード時にheap状態を初期化する。
+- テストで同時確保の非重複、確保領域の読み書き、free後のアクセス拒否、領域再利用、NULL解放、表現不能サイズ、再ロード時の初期化を確認した。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 130 |
+| 実装済未検証 | 136 |
+| 実装済検証済 | 477 |
+| 合計 | 743 |
+| C#登録数 | 613 |
+| 正規表に対する未登録数 | 130 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **116/116成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録613件、未登録130件。名称不一致、重複番号、C#側だけの登録なし。
+- `dotnet build --no-restore --nologo` — 警告0、エラー0。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+未実装 `0x026E` の標準入力と `0x0271`以降のカレントディレクトリ・errno・ファイル操作を、引き続き正規C契約と照合して進める。未実装残は130件。
+
+## 区切り4-41: 標準入力
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `3ker.c` の `itigyo_nyuryoku_0` (`read(0, buffaddr, bufflength)`) に沿って `0x026E` を実装・登録した。標準入力から要求byte数までを一度読み、実際に読めた分だけ指定メモリへ書き込んで読取byte数をquadで返す。
+- バッファはM-code、data、stackいずれの領域にも対応する既存のmemory helper経由で書き込み、要求長がC `int`で表せない場合は `-1` を返す。
+- MemoryStreamを入力とする個別テストで、短いreadの返却数、未読領域の保全、範囲外長の `-1` 結果を確認した。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 129 |
+| 実装済未検証 | 136 |
+| 実装済検証済 | 478 |
+| 合計 | 743 |
+| C#登録数 | 614 |
+| 正規表に対する未登録数 | 129 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **117/117成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録614件、未登録129件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+`0x0271`以降のカレントディレクトリ・errno・ファイル操作opcodeを正規C契約と照合して進める。未実装残は129件。
+
+## 区切り4-42: カレントディレクトリと基本errno
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `3ker.c` の `c_getcwd` 契約 `(address, length → length, errno)` に沿って `0x0271` を登録した。Shift-JISパスとNUL終端を書き込み、バッファ不足時は `ERANGE` (34) を返す。
+- `c_chdir` (`0x0272`) はASCIZパスを読み取ってプロセスのカレントディレクトリを変更し、失敗時に対応errnoを返す。`c_errno` (`0x0273`) は直近の失敗errnoを保持して返す。
+- C定数命令 `c_ENOENT` (`0x0275`) と `c_ENOSPC` (`0x0276`) をそれぞれ2・28として実装した。
+- 一時ディレクトリへの移動、存在しないパス、getcwdのバッファ不足、errnoの保持、文字列終端を個別テストした。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 124 |
+| 実装済未検証 | 136 |
+| 実装済検証済 | 483 |
+| 合計 | 743 |
+| C#登録数 | 619 |
+| 正規表に対する未登録数 | 124 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **118/118成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録619件、未登録124件。名称不一致、重複番号、C#側だけの登録なし。
+
+### 次の作業
+
+`0x0274`と`0x0277`〜`0x0279`のstrerror・errno定数を実装し、続いて`0x027A`以降のファイル操作を進める。未実装残は124件。
+
+## 区切り4-43: strerrorとerrno定数
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `4ker.c` の `c_strerror` (`0x0274`) に合わせ、引数のerrnoをnative C runtimeの`strerror`へ渡し、返却文字列をShift-JISのNUL終端データとしてM-code領域に保持し、quadポインターを返す。
+- `c_ENOMEM` (`0x0277`)、`c_EINTR` (`0x0278`)、`c_ENAMETOOLONG` (`0x0279`) をPOSIX errno値12・4・36で登録した。
+- 個別テストで `strerror(2)` の非空NUL終端文字列と、errno定数の返却値を確認した。`strerror`の文言自体はOSのC runtimeに依存する。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 120 |
+| 実装済未検証 | 136 |
+| 実装済検証済 | 487 |
+| 合計 | 743 |
+| C#登録数 | 623 |
+| 正規表に対する未登録数 | 120 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **119/119成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録623件、未登録120件。名称不一致、重複番号、C#側だけの登録なし。
+
+### 次の作業
+
+`0x027A`〜`0x028E`のcreate/open/close/seek/read/writeとfilesystem metadata/directory操作を、正規 `4ker.c` のハンドル・フラグ・エラー契約に沿って機能群ごとに実装する。未実装残は120件。
+
+## 区切り4-44: ファイルの作成・open・seek・read/write
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `4ker.c` のopenモードに合わせ、`0x027A`〜`0x027D`を`FileStream`のCreate / CreateNew / read-only Open / read-write Openとして実装した。ファイルdescriptorは3以上の整数で管理する。
+- `0x027E`のclose、`0x027F`のseek、`0x0280`〜`0x0282`のSEEK_SET/CUR/END定数、`0x0283`のread、`0x0284`のwriteを実装した。read/writeはC契約どおり1ワードのbuffer address/byte countとquad descriptorを消費し、byte countとerrnoをquadで返す。
+- `read`は実読取byte数だけをメモリに書き、`write`はraw bytesを転送する。標準descriptor 0/1/2はそれぞれ標準入出力ストリームへ接続し、通常ファイルはdispatcher終了時に解放する。
+- 個別テストでcreate・create_newの重複拒否・open・open_for_write、読み書き、SET/CUR/END seek、無効origin、read-only descriptorへのwrite拒否、closeを確認した。ファイル転送長は.NET配列上限の`int.MaxValue`を超える場合にEINVALを返す。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 109 |
+| 実装済未検証 | 136 |
+| 実装済検証済 | 498 |
+| 合計 | 743 |
+| C#登録数 | 634 |
+| 正規表に対する未登録数 | 109 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **120/120成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録634件、未登録109件。名称不一致、重複番号、C#側だけの登録なし。
+
+### 次の作業
+
+`0x0285`〜`0x028E`のmode定数、fstat/stat、utime、unlink/rename、mkdir/rmdirを正規 `4ker.c` と照合する。未実装残は109件。
+
+## 区切り4-45: ファイル情報・時刻・ディレクトリ操作
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `4ker.c` の契約に沿って、`0x0285`〜`0x0287`のファイル種別定数、`0x0288`のdescriptor metadata (`fstat`)、`0x0289`のpath metadata (`stat`)、`0x028A`のtimestamp更新 (`utime`)、`0x028B`〜`0x028E`のunlink/rename/mkdir/rmdirを登録・実装した。
+- `stat`/`fstat`はaccess time、modify time、size、modeとerrnoをquadで返す。ファイル・ディレクトリの種別をmodeへ反映し、`utime`はUnix秒を使ってaccess/modify timestampを設定する。
+- 個別テストでmode定数、既存ファイルのstat、open descriptorのfstat、timestamp更新の再読取、rename/unlinkとENOENT、mkdir/stat/rmdirおよびEEXIST/ENOENTを確認した。テスト中のutime後stat結果読取りでmetadata fieldを一つ余分にpopしていた箇所を修正した。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 99 |
+| 実装済未検証 | 136 |
+| 実装済検証済 | 508 |
+| 合計 | 743 |
+| C#登録数 | 644 |
+| 正規表に対する未登録数 | 99 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **121/121成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録644件、未登録99件。名称不一致、重複番号、C#側だけの登録なし。
+
+### 次の作業
+
+`0x028F`〜`0x0295`のprocess spawn・UTC time conversion・directory enumerationを、正規 `4ker.c` の呼出しと戻り値・resource lifecycle契約に沿って調査する。未実装残は99件。
+
+## 区切り4-46: Windows process spawn
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `4ker.c` の `(progname, argv, waitflag, usePATH, overlay → status, errno)` 契約に沿い、`0x028F`を登録した。WindowsではUCRTの`_wspawnv`/`_wspawnvp`を呼び、待機・PATH検索・overlayの各modeをCRTへ渡す。
+- argvポインター配列とShift-JIS文字列を読み取り、UTF-16でUCRTへマーシャリングする。失敗時はUCRTのerrnoを取得して、status 0とerrnoをquadで返す。Windows以外では黙って代替せず、明示的に`PlatformNotSupportedException`を送出する。
+- 個別テストでwait modeの子プロセス終了status、PATH検索、存在しない実行ファイルのENOENT、Windows以外での明示的な非対応を確認した。overlayは現在プロセスを置き換えるため、テストからは実行していない。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 98 |
+| 実装済未検証 | 136 |
+| 実装済検証済 | 509 |
+| 合計 | 743 |
+| C#登録数 | 645 |
+| 正規表に対する未登録数 | 98 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **122/122成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録645件、未登録98件。名称不一致、重複番号、C#側だけの登録なし。
+
+### 次の作業
+
+`0x0290`〜`0x0292`のUTC変換・local mktime・asctimeを、正規 `mktime.c` の内部時刻状態とスタック契約に沿って実装する。未実装残は98件。
+
+## 区切り4-47: UTC/local時刻変換
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `mktime.c` の契約に合わせ、`0x0290` `c_gmtime`は32-bit Unix秒からUTCの年・月・日・曜日・時・分・秒を返す。`0x0291` `c_mktime`は7つのquad入力を消費し、年月日時分秒を正規化した値とUnix秒を返す。
+- `c_mktime`が更新するstatic `unitime` stateを保持し、`0x0292` `c_asctime`はそこからC形式の英語曜日/月名・空白埋め日・改行・NUL終端文字列を返す。`mktime`はホストの`.NET TimeZoneInfo.Local`を使用する。
+- 個別テストでepochのUTC変換、leap dayのlocal mktime、戻りstack順、asctimeのNUL終端と書式、範囲外のmonth/day/hour/minute/secondの正規化を確認した。DSTの曖昧時刻に対するC runtimeの`tm_isdst`指定との完全一致は未検証。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 95 |
+| 実装済未検証 | 136 |
+| 実装済検証済 | 512 |
+| 合計 | 743 |
+| C#登録数 | 648 |
+| 正規表に対する未登録数 | 95 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **122/122成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録648件、未登録95件。名称不一致、重複番号、C#側だけの登録なし。
+
+### 次の作業
+
+`0x0293`〜`0x0295`のdirectory enumeration size/first-next/closeを、正規 `ms_c.c` および`t_mindstamps`のmemory layout・error/resource lifecycle契約に沿って実装する。未実装残は95件。
+
+## 区切り4-48: ディレクトリ列挙
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規 `ms_c.c` の32-bit `_finddata_t`/`t_mindstamps` layoutに合わせ、`0x0293`のfind-data buffer size (280 bytes)、`0x0294`のwildcard first/next列挙、`0x0295`のcloseを実装した。
+- `c_finddir`は`mind_atime`/`mind_mtime`/`mind_fsize`/`mind_fmode`を更新し、caller提供のfind-data bufferへattributes・creation/access/write time・size・Shift-JIS nameを書き込む。返すname pointerはそのbuffer内のname fieldを指す。列挙器は`closedir`またはdispatcher終了時に破棄する。
+- 個別テストでbuffer size/layout、wildcard first/nextの2件列挙、name pointerと値、file metadata、mark fieldの保持、列挙終端のENOENT、close後のEBADFを確認した。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 92 |
+| 実装済未検証 | 136 |
+| 実装済検証済 | 515 |
+| 合計 | 743 |
+| C#登録数 | 651 |
+| 正規表に対する未登録数 | 92 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **123/123成功**。全fixtureとC kernel比較を含む。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録651件、未登録92件。名称不一致、重複番号、C#側だけの登録なし。
+
+### 次の作業
+
+`0x0299` `c_chmod`を正規 `4ker.c` と照合し、パス・mode引数と戻りerrnoを実装する。未実装残は92件。

@@ -67,9 +67,35 @@ var tests = new (string Name, Action Run)[]
     ("character classification, width, and whitespace match C rules", TestCharacterClassificationOpcodes),
     ("string byte count aliases and size reduction preserve stack layout", TestStringSizeOpcodes),
     ("single-character conversions preserve code and status stack layouts", TestSingleCharacterConversionOpcodes),
+    ("Unicode character conversion references two stack bytes", TestUnicodeCharacterStackString),
+    ("Unicode string length limits keep whole code units and report truncation", TestUnicodeStringLengthLimits),
+    ("Unicode string storage rounds capacity down to whole code units", TestUnicodeStringStorage),
+    ("Unicode character append honors Jvar and Jinfo margins", TestUnicodeCharacterAppend),
+    ("Unicode string append honors capacity and Jvar margins", TestUnicodeStringAppend),
+    ("Unicode character deletion preserves Jvar, Svar, and Jinfo layouts", TestUnicodeCharacterDeletion),
+    ("Unicode character cutting returns UCS-2 values and updates Jvar, Svar, and Jinfo", TestUnicodeCharacterCutting),
+    ("Unicode range cutting clamps to whole requested code units and updates string layouts", TestUnicodeRangeCutting),
+    ("Unicode split-by-position returns the prefix and removes the delimiter", TestUnicodeSplitByPosition),
+    ("Unicode range deletion clamps requested code units across Jvar, Svar, and Jinfo", TestUnicodeRangeDeletion),
+    ("Unicode character counting and selection use two-byte code units", TestUnicodeCharacterCountingAndSelection),
+    ("Unicode range extraction clamps requests to whole code units", TestUnicodeRangeExtraction),
+    ("Unicode search returns code-unit positions and the remaining string", TestUnicodeSearch),
+    ("Unicode Svar operations preserve their descriptor and stack contracts", TestUnicodeSvarOpcodes),
+    ("environment variable lookup returns its value or a null result", TestEnvironmentVariableLookup),
+    ("console break signals are suppressed and reported once", TestControlSignalFlags),
+    ("time queries and local time conversions match stack contracts", TestTimeFunctions),
+    ("native allocation supports read, write, free, and reuse", TestNativeAllocation),
+    ("standard input reads raw bytes into the requested memory range", TestStandardInput),
+    ("current directory operations preserve buffer and errno contracts", TestCurrentDirectoryFunctions),
+    ("strerror and errno constants preserve native error contracts", TestErrnoFunctions),
+    ("file create, transfer, seek, reopen, and close preserve descriptor contracts", TestFileOperations),
+    ("file metadata, timestamps, and directory operations preserve contracts", TestFileMetadataAndDirectories),
+    ("process spawn preserves wait, path-search, and errno contracts", TestProcessSpawn),
+    ("directory enumeration preserves metadata, iteration, and close contracts", TestDirectoryEnumeration),
     ("Svar empty checks and byte or character deletion match direct string layouts", TestSvarStateAndDeletionOpcodes),
     ("Svar first and last byte or character extraction preserve string-info layout", TestSvarExtractionOpcodes),
     ("Svar byte-range extraction and deletion clamp requests and preserve stack layout", TestSvarByteRangeOpcodes),
+    ("Svar string operations preserve descriptor and stack contracts", TestSvarStringOperationOpcodes),
     ("last character handles empty and Shift-JIS strings", TestLastCharacter),
     ("swap preserves both words of each value", TestSwap),
     ("memory clear addresses the data region", TestClearDataMemory),
@@ -2179,6 +2205,256 @@ static void TestSvarByteRangeOpcodes()
     AssertDelete(0x0202, 99, 0x80000040, 0, "clamped right byte-range deletion");
 }
 
+static void TestSvarStringOperationOpcodes()
+{
+    DispatchFixture fixture = CreateDispatcher();
+    AccessPointer data = AttachDataPointer(fixture, 160);
+    byte[] content = [(byte)'A', 0x82, 0xA0, (byte)'B'];
+
+    void SetContent(byte[] value)
+    {
+        WriteDataBytes(data, 64, value);
+        SetStringReference(data, 0x80000040, (uint)value.Length);
+    }
+
+    void PushCount(uint value)
+    {
+        fixture.DataStack.PushUl(value);
+        fixture.DataStack.PushUl(0);
+    }
+
+    void AssertRange(uint opcode, uint count, uint resultAddress, uint resultLength,
+        uint remainingAddress, uint remainingLength, string context)
+    {
+        SetContent(content);
+        PushCount(count);
+        fixture.Functions[opcode]();
+        Assert(fixture.DataStack.PopUl() == resultLength && fixture.DataStack.PopUl() == resultAddress,
+            $"{context} returned the wrong range");
+        Assert(data.GetUl() == remainingLength && ReadDataWord(data, 4) == remainingAddress,
+            $"{context} updated the wrong remaining Svar");
+    }
+
+    AssertRange(0x0203, 2, 0x80000040, 3, 0x80000043, 1, "left character extraction");
+    AssertRange(0x0204, 2, 0x80000041, 3, 0x80000040, 1, "right character extraction");
+    AssertRange(0x0205, 2, 0x80000040, 1, 0x80000043, 1, "character delimiter extraction");
+    AssertRange(0x0206, 2, 0x80000040, 1, 0x80000042, 2, "byte delimiter extraction");
+
+    void AssertByteRange(uint opcode, uint count, uint resultAddress, uint resultLength, string context)
+    {
+        SetContent(content);
+        PushCount(count);
+        fixture.Functions[opcode]();
+        Assert(fixture.DataStack.PopUl() == resultLength && fixture.DataStack.PopUl() == resultAddress,
+            $"{context} returned the wrong byte range");
+        Assert(data.GetUl() == content.Length && ReadDataWord(data, 4) == 0x80000040,
+            $"{context} changed its source Svar");
+    }
+
+    AssertByteRange(0x0213, 2, 0x80000040, 2, "left byte-range selection");
+    AssertByteRange(0x0214, 2, 0x80000042, 2, "right byte-range selection");
+    AssertByteRange(0x0213, 99, 0x80000040, 4, "clamped left byte-range selection");
+    AssertByteRange(0x0214, 99, 0x80000040, 4, "clamped right byte-range selection");
+
+    void AssertStackByteRange(uint opcode, uint count, uint resultAddress, uint resultLength, string context)
+    {
+        fixture.DataStack.PushUl(0x80000040);
+        fixture.DataStack.PushUl((uint)content.Length);
+        PushCount(count);
+        fixture.Functions[opcode]();
+        Assert(fixture.DataStack.PopUl() == resultLength && fixture.DataStack.PopUl() == resultAddress,
+            $"{context} returned the wrong byte range");
+    }
+
+    AssertStackByteRange(0x021E, 2, 0x80000040, 2, "left stack byte-range extraction");
+    AssertStackByteRange(0x021F, 2, 0x80000042, 2, "right stack byte-range extraction");
+    AssertStackByteRange(0x021E, 99, 0x80000040, 4, "clamped left stack byte-range extraction");
+    AssertStackByteRange(0x021F, 99, 0x80000040, 4, "clamped right stack byte-range extraction");
+
+    void AssertDelete(uint opcode, uint count, uint expectedAddress, uint expectedLength, string context)
+    {
+        SetContent(content);
+        PushCount(count);
+        fixture.Functions[opcode]();
+        Assert(data.GetUl() == expectedLength && ReadDataWord(data, 4) == expectedAddress,
+            $"{context} updated the wrong Svar");
+    }
+
+    AssertDelete(0x0207, 2, 0x80000043, 1, "left character deletion");
+    AssertDelete(0x0208, 2, 0x80000040, 1, "right character deletion");
+
+    SetContent([(byte)' ', (byte)'A', (byte)' ']);
+    fixture.Functions[0x0209]();
+    Assert(data.GetUl() == 2 && ReadDataWord(data, 4) == 0x80000041,
+        "left whitespace trim updated the wrong Svar");
+    SetContent([(byte)' ', (byte)'A', (byte)' ']);
+    fixture.Functions[0x020A]();
+    Assert(data.GetUl() == 2 && ReadDataWord(data, 4) == 0x80000040,
+        "right whitespace trim updated the wrong Svar");
+
+    SetContent([(byte)' ', (byte)' ', (byte)'A', (byte)' ', (byte)'B', (byte)'C']);
+    fixture.Functions[0x020B]();
+    Assert(fixture.DataStack.PopUl() == 1 && fixture.DataStack.PopUl() == 0x80000042,
+        "word extraction returned the wrong first word");
+    Assert(data.GetUl() == 3 && ReadDataWord(data, 4) == 0x80000043,
+        "word extraction did not consume leading whitespace and its word");
+
+    SetContent([(byte)' ', (byte)'(', (byte)'A', (byte)' ', (byte)'B']);
+    fixture.Functions[0x020C]();
+    Assert(fixture.DataStack.PopUl() == 1 && fixture.DataStack.PopUl() == 0x80000041,
+        "Mind word extraction did not return a leading separator as its own token");
+    Assert(data.GetUl() == 4 && ReadDataWord(data, 4) == 0x80000041,
+        "Mind word extraction consumed its leading separator");
+
+    SetContent([(byte)'A', (byte)'B', (byte)' ', (byte)'C']);
+    fixture.Functions[0x020C]();
+    Assert(fixture.DataStack.PopUl() == 2 && fixture.DataStack.PopUl() == 0x80000040,
+        "Mind word extraction returned the wrong word before whitespace");
+    Assert(data.GetUl() == 2 && ReadDataWord(data, 4) == 0x80000042,
+        "Mind word extraction did not consume the selected word");
+
+    SetContent([(byte)'A', (byte)'B', (byte)'(', (byte)'C']);
+    fixture.Functions[0x020C]();
+    Assert(fixture.DataStack.PopUl() == 2 && fixture.DataStack.PopUl() == 0x80000040,
+        "Mind word extraction did not stop at an ASCII separator");
+    Assert(data.GetUl() == 2 && ReadDataWord(data, 4) == 0x80000042,
+        "Mind word extraction consumed the following ASCII separator");
+
+    SetContent([0x81, 0x69, (byte)'A']);
+    fixture.Functions[0x020C]();
+    Assert(fixture.DataStack.PopUl() == 2 && fixture.DataStack.PopUl() == 0x80000040,
+        "Mind word extraction split a Shift-JIS separator");
+    Assert(data.GetUl() == 3 && ReadDataWord(data, 4) == 0x80000040,
+        "Mind word extraction consumed a Shift-JIS separator");
+
+    SetContent([]);
+    fixture.Functions[0x020C]();
+    Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 0x80000040
+        && data.GetUl() == 0 && ReadDataWord(data, 4) == 0x80000040,
+        "Mind word extraction mishandled an empty string");
+
+    SetContent([(byte)' ', (byte)' ']);
+    fixture.Functions[0x020C]();
+    Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 0x80000042
+        && data.GetUl() == 0 && ReadDataWord(data, 4) == 0x80000042,
+        "Mind word extraction mishandled an all-whitespace string");
+
+    void AssertCharacter(uint opcode, uint address, byte[] bytes, uint expected, string context)
+    {
+        WriteDataBytes(data, address & 0x3FFFFFFF, bytes);
+        fixture.DataStack.PushUl(address);
+        fixture.DataStack.PushUl((uint)bytes.Length);
+        fixture.Functions[opcode]();
+        Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == expected,
+            $"{context} returned the wrong character");
+    }
+
+    AssertCharacter(0x020D, 0x80000050, content, (byte)'A', "first-byte selection");
+    AssertCharacter(0x020E, 0x80000050, content, (byte)'B', "last-byte selection");
+    AssertCharacter(0x020F, 0x80000050, content, (byte)'A', "first-character selection");
+    AssertCharacter(0x0210, 0x80000050, [0x82, 0xA0], 0x82A0, "last-character selection");
+
+    void AssertPosition(uint opcode, uint address, byte[] bytes, uint position, uint expected, string context)
+    {
+        WriteDataBytes(data, address & 0x3FFFFFFF, bytes);
+        fixture.DataStack.PushUl(address);
+        fixture.DataStack.PushUl((uint)bytes.Length);
+        PushCount(position);
+        fixture.Functions[opcode]();
+        Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == expected,
+            $"{context} returned the wrong character");
+    }
+
+    AssertPosition(0x0211, 0x80000050, content, 2, 0x82A0, "left character selection by position");
+    AssertPosition(0x0212, 0x80000050, content, 2, 0x82A0, "right character selection by position");
+
+    void AssertExtract(uint opcode, uint address, byte[] bytes, uint count,
+        uint expectedAddress, uint expectedLength, string context)
+    {
+        WriteDataBytes(data, address & 0x3FFFFFFF, bytes);
+        fixture.DataStack.PushUl(address);
+        fixture.DataStack.PushUl((uint)bytes.Length);
+        PushCount(count);
+        fixture.Functions[opcode]();
+        Assert(fixture.DataStack.PopUl() == expectedLength && fixture.DataStack.PopUl() == expectedAddress,
+            $"{context} returned the wrong string range");
+    }
+
+    AssertExtract(0x0215, 0x80000050, content, 2, 0x80000050, 3, "left character range");
+    AssertExtract(0x0216, 0x80000050, content, 2, 0x80000051, 3, "right character range");
+
+    WriteDataBytes(data, 64, content);
+    fixture.DataStack.PushUl(0x80000040);
+    fixture.DataStack.PushUl((uint)content.Length);
+    fixture.DataStack.PushUl(0x82A0);
+    fixture.DataStack.PushUl(0);
+    fixture.Functions[0x0217]();
+    Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 2,
+        "character search returned the wrong position");
+
+    WriteDataBytes(data, 64, content);
+    WriteDataBytes(data, 80, 0x82, 0xA0);
+    fixture.DataStack.PushUl(0x80000040);
+    fixture.DataStack.PushUl((uint)content.Length);
+    fixture.DataStack.PushUl(0x80000050);
+    fixture.DataStack.PushUl(2);
+    fixture.Functions[0x0218]();
+    Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 2,
+        "substring search returned the wrong position");
+
+    SetContent([(byte)'A', (byte)'B', (byte)'C', (byte)'D', (byte)'E', (byte)'F']);
+    fixture.DataStack.PushUl(0x80000042);
+    fixture.DataStack.PushUl(0);
+    fixture.Functions[0x0219]();
+    Assert(data.GetUl() == 2 && ReadDataWord(data, 4) == 0x80000040,
+        "left string deletion did not retain the prefix before its target address");
+
+    SetContent([(byte)'A', (byte)'B', (byte)'C', (byte)'D', (byte)'E', (byte)'F']);
+    fixture.DataStack.PushUl(0x80000042);
+    fixture.DataStack.PushUl(0);
+    fixture.Functions[0x021A]();
+    Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 2
+        && data.GetUl() == 6 && ReadDataWord(data, 4) == 0x80000040,
+        "left byte-count query changed its Svar or returned the wrong distance");
+
+    SetContent([(byte)'A', (byte)'B', (byte)'C', (byte)'D', (byte)'E', (byte)'F']);
+    fixture.DataStack.PushUl(0x80000041);
+    fixture.DataStack.PushUl(2);
+    fixture.Functions[0x021B]();
+    Assert(data.GetUl() == 3 && ReadDataWord(data, 4) == 0x80000043,
+        "right string deletion did not retain the suffix after its target range");
+
+    SetContent([(byte)'A', (byte)'B', (byte)'C', (byte)'D', (byte)'E', (byte)'F']);
+    fixture.DataStack.PushUl(0x80000041);
+    fixture.DataStack.PushUl(2);
+    fixture.Functions[0x021C]();
+    Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 3
+        && data.GetUl() == 6 && ReadDataWord(data, 4) == 0x80000040,
+        "right byte-count query changed its Svar or returned the wrong distance");
+
+    SetContent([(byte)'A', (byte)'B', (byte)'C', (byte)'D', (byte)'E', (byte)'F']);
+    fixture.DataStack.PushUl(0x80000044);
+    fixture.DataStack.PushUl(0);
+    fixture.Functions[0x021D]();
+    Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 2
+        && data.GetUl() == 6 && ReadDataWord(data, 4) == 0x80000040,
+        "right byte-count from an address changed its Svar or returned the wrong distance");
+
+    SetContent([(byte)'A', (byte)'B', (byte)'C', (byte)'D', (byte)'E', (byte)'F']);
+    fixture.DataStack.PushUl(0xC0000042);
+    fixture.DataStack.PushUl(0);
+    bool rejectedCrossRegionPointer = false;
+    try
+    {
+        fixture.Functions[0x0219]();
+    }
+    catch (ArgumentException)
+    {
+        rejectedCrossRegionPointer = true;
+    }
+    Assert(rejectedCrossRegionPointer, "cross-region Svar pointer arithmetic was silently accepted");
+}
+
 static void SetStringReference(AccessPointer data, uint address, uint length)
 {
     data.ResetDataIndex(0);
@@ -2281,6 +2557,1620 @@ static void TestCharacterStackStrings()
         Assert(fixture.DataStack.GetCurrentStackPointer() == pointer, "character conversion lost the original value");
         Assert(fixture.DataStack.GetUlOffset(1) == (expected.Length == 1 ? character : 0xA082),
             "little-endian character conversion differs from the C runtime");
+    }
+}
+
+static void TestUnicodeCharacterStackString()
+{
+    foreach ((uint character, byte[] expected) in new (uint, byte[])[]
+        { (0x0041, [0x41, 0x00]), (0x3042, [0x42, 0x30]) })
+    {
+        DispatchFixture fixture = CreateDispatcher();
+        fixture.DataStack.PushUl(character);
+        fixture.DataStack.PushUl(0);
+        fixture.Functions[0x0220]();
+        Assert(fixture.DataStack.PopUl() == 2, "Unicode character string length differs");
+        uint address = fixture.DataStack.PopUl();
+        Assert(fixture.DataStack.GetBytes(address & 0x3FFFFFFF, 2).AsSpan().SequenceEqual(expected),
+            "Unicode character string did not reference the little-endian UCS-2 bytes");
+        Assert(fixture.DataStack.GetUlOffset(1) == character,
+            "Unicode character conversion modified its source character");
+    }
+}
+
+static void TestUnicodeStringLengthLimits()
+{
+    DispatchFixture fixture = CreateDispatcher();
+    AccessPointer data = AttachDataPointer(fixture, 160);
+    byte[] content = [0x41, 0x00, 0x42, 0x30, 0x42, 0x00];
+
+    void SetContent()
+    {
+        WriteDataBytes(data, 64, content);
+        SetStringReference(data, 0x80000040, (uint)content.Length);
+    }
+
+    void AssertLimit(uint opcode, uint limit, uint expectedAddress, uint expectedLength, bool expectedTruncated)
+    {
+        SetContent();
+        PushIntegerQuad(fixture.DataStack, limit);
+        fixture.Functions[opcode]();
+        Assert(fixture.DataStack.PopUl() == 0
+            && fixture.DataStack.PopUl() == (expectedTruncated ? 1u : 0u),
+            "Unicode string length limit returned the wrong truncation flag");
+        Assert(data.GetUl() == expectedLength && ReadDataWord(data, 4) == expectedAddress,
+            "Unicode string length limit updated the wrong Svar range");
+    }
+
+    AssertLimit(0x0221, 4, 0x80000042, 4, true);
+    AssertLimit(0x0222, 4, 0x80000040, 4, true);
+    AssertLimit(0x0221, 99, 0x80000040, 6, false);
+    AssertLimit(0x0222, 0, 0x80000040, 0, true);
+}
+
+static void TestUnicodeStringStorage()
+{
+    foreach ((uint capacity, uint expectedLength) in new (uint, uint)[] { (4, 4), (3, 2) })
+    {
+        DispatchFixture fixture = CreateDispatcher();
+        AccessPointer data = new();
+        data.SetupDataArray(32);
+        SetField(typeof(Dispatcher), fixture.Dispatcher, "ap", data);
+        WriteDataBytes(data, 16, [0x41, 0x00, 0x42, 0x30, 0x43, 0x00]);
+        fixture.DataStack.PushUl(0x80000010);
+        fixture.DataStack.PushUl(6);
+        fixture.DataStack.PushUl(0x80000000);
+        fixture.DataStack.PushUl(capacity);
+        fixture.Functions[0x0223]();
+
+        byte[] expected = expectedLength == 4
+            ? [4, 0, 0, 0, 0, 0, 0, 0, 0x41, 0, 0x42, 0x30]
+            : [2, 0, 0, 0, 0, 0, 0, 0, 0x41, 0];
+        Assert(data.GetBytes(0, (uint)expected.Length).AsSpan().SequenceEqual(expected),
+            "Unicode string storage wrote the wrong descriptor or truncated data");
+        Assert(fixture.DataStack.GetCurrentStackPointer() == fixture.InitialDataStackPointer,
+            "Unicode string storage consumed the wrong stack words");
+    }
+}
+
+static void TestUnicodeCharacterAppend()
+{
+    foreach ((uint opcode, bool fromLeft, bool useJinfo) in new (uint, bool, bool)[]
+        { (0x0224, false, false), (0x0225, false, true), (0x0226, true, false), (0x0227, true, true) })
+    {
+        DispatchFixture fixture = CreateDispatcher();
+        AccessPointer data = new();
+        data.SetupDataArray(64);
+        SetField(typeof(Dispatcher), fixture.Dispatcher, "ap", data);
+        uint target = 0x80000020;
+        byte[] initial = fromLeft
+            ? [2, 0, 0, 0, 2, 0, 0, 0, 0xEE, 0xEE, 0x41, 0]
+            : [2, 0, 0, 0, 0, 0, 0, 0, 0x41, 0];
+        WriteDataBytes(data, 32, initial);
+        if (useJinfo)
+        {
+            data.ResetDataIndex(0);
+            data.SetUl4Ms(12, target);
+        }
+        else
+        {
+            data.ResetDataIndex(32);
+            fixture.McodePointer.WriteBytes(0x70, BitConverter.GetBytes(fromLeft ? 0u : 12u));
+        }
+
+        PushIntegerQuad(fixture.DataStack, 0x3042);
+        fixture.Functions[opcode]();
+        byte[] expected = fromLeft
+            ? [4, 0, 0, 0, 0, 0, 0, 0, 0x42, 0x30, 0x41, 0]
+            : [4, 0, 0, 0, 0, 0, 0, 0, 0x41, 0, 0x42, 0x30];
+        Assert(data.GetBytes(32, (uint)expected.Length).AsSpan().SequenceEqual(expected),
+            $"Unicode character append 0x{opcode:X4} wrote the wrong string bytes or margins");
+        Assert(fixture.DataStack.GetCurrentStackPointer() == fixture.InitialDataStackPointer,
+            "Unicode character append consumed the wrong character words");
+    }
+}
+
+static void TestUnicodeStringAppend()
+{
+    foreach ((uint opcode, bool fromLeft, bool useJinfo, uint capacity, uint initialMargin,
+        byte[] expected) in new (uint, bool, bool, uint, uint, byte[])[]
+        {
+            (0x0228, false, false, 5, 0, [4, 0, 0, 0, 0, 0, 0, 0, 0x43, 0, 0x42, 0x30]),
+            (0x0229, false, true, 8, 0, [6, 0, 0, 0, 0, 0, 0, 0, 0x43, 0, 0x42, 0x30, 0x41, 0]),
+            (0x022A, true, false, 8, 3, [4, 0, 0, 0, 1, 0, 0, 0, 0xEE, 0x41, 0, 0x43, 0]),
+            (0x022B, true, true, 8, 4, [6, 0, 0, 0, 0, 0, 0, 0, 0x42, 0x30, 0x41, 0, 0x43, 0])
+        })
+    {
+        DispatchFixture fixture = CreateDispatcher();
+        AccessPointer data = new();
+        data.SetupDataArray(64);
+        SetField(typeof(Dispatcher), fixture.Dispatcher, "ap", data);
+        byte[] initial = new byte[20];
+        BitConverter.GetBytes(2u).CopyTo(initial, 0);
+        BitConverter.GetBytes(initialMargin).CopyTo(initial, 4);
+        if (fromLeft) initial[8] = 0xEE;
+        initial[8 + initialMargin] = 0x43;
+        initial[9 + initialMargin] = 0;
+        WriteDataBytes(data, 32, initial);
+        WriteDataBytes(data, 16, [0x42, 0x30, 0x41, 0]);
+
+        if (useJinfo)
+        {
+            data.ResetDataIndex(0);
+            data.SetUl4Ms(capacity, 0x80000020);
+        }
+        else
+        {
+            data.ResetDataIndex(32);
+            fixture.McodePointer.WriteBytes(0x70, BitConverter.GetBytes(capacity));
+        }
+
+        fixture.DataStack.PushUl(0x80000010);
+        fixture.DataStack.PushUl(4);
+        fixture.Functions[opcode]();
+        Assert(data.GetBytes(32, (uint)expected.Length).AsSpan().SequenceEqual(expected),
+            $"Unicode string append 0x{opcode:X4} wrote the wrong bytes or margins");
+        Assert(fixture.DataStack.GetCurrentStackPointer() == fixture.InitialDataStackPointer,
+            "Unicode string append consumed the wrong source stack values");
+    }
+}
+
+static void TestUnicodeCharacterDeletion()
+{
+    foreach ((uint opcode, bool fromRight, string layout) in new (uint, bool, string)[]
+        {
+            (0x022C, false, "Jvar"), (0x022D, false, "Svar"), (0x022E, false, "Jinfo"),
+            (0x022F, true, "Jvar"), (0x0230, true, "Svar"), (0x0231, true, "Jinfo")
+        })
+    {
+        DispatchFixture fixture = CreateDispatcher();
+        AccessPointer data = new();
+        data.SetupDataArray(64);
+        SetField(typeof(Dispatcher), fixture.Dispatcher, "ap", data);
+        WriteDataBytes(data, 32, [4, 0, 0, 0, 2, 0, 0, 0, 0xEE, 0xEE, 0x41, 0, 0x42, 0x30]);
+
+        if (layout == "Svar")
+        {
+            data.ResetDataIndex(0);
+            data.SetUl4Ms(4, 0x8000002A);
+        }
+        else if (layout == "Jinfo")
+        {
+            data.ResetDataIndex(0);
+            data.SetUl4Ms(16, 0x80000020);
+        }
+        else
+            data.ResetDataIndex(32);
+
+        fixture.Functions[opcode]();
+        if (layout == "Svar")
+        {
+            uint expectedAddress = fromRight ? 0x8000002A : 0x8000002C;
+            Assert(data.GetUl() == 2 && ReadDataWord(data, 4) == expectedAddress,
+                $"Unicode {layout} deletion 0x{opcode:X4} updated the wrong Svar");
+        }
+        else
+        {
+            uint expectedMargin = fromRight ? 2u : 4u;
+            byte[] expected = [2, 0, 0, 0, (byte)expectedMargin, 0, 0, 0];
+            Assert(data.GetBytes(32, 8).AsSpan().SequenceEqual(expected),
+                $"Unicode {layout} deletion 0x{opcode:X4} updated the wrong header");
+        }
+    }
+
+    foreach ((uint opcode, string layout) in new (uint, string)[]
+        {
+            (0x022C, "Jvar"), (0x022D, "Svar"), (0x022E, "Jinfo"),
+            (0x022F, "Jvar"), (0x0230, "Svar"), (0x0231, "Jinfo")
+        })
+    {
+        foreach (uint length in new uint[] { 0, 1 })
+        {
+            DispatchFixture fixture = CreateDispatcher();
+            AccessPointer data = new();
+            data.SetupDataArray(64);
+            SetField(typeof(Dispatcher), fixture.Dispatcher, "ap", data);
+            WriteDataBytes(data, 32, [.. BitConverter.GetBytes(length), 0, 0, 0, 0, 0xEE, 0xEE]);
+
+            if (layout == "Svar")
+            {
+                data.ResetDataIndex(0);
+                data.SetUl4Ms(length, 0x8000002A);
+            }
+            else if (layout == "Jinfo")
+            {
+                data.ResetDataIndex(0);
+                data.SetUl4Ms(16, 0x80000020);
+            }
+            else
+                data.ResetDataIndex(32);
+
+            fixture.Functions[opcode]();
+            if (layout == "Svar")
+                Assert(data.GetUl() == length && ReadDataWord(data, 4) == 0x8000002A,
+                    $"Unicode {layout} deletion 0x{opcode:X4} changed a short Svar");
+            else
+            {
+                byte[] expected = [.. BitConverter.GetBytes(length), 0, 0, 0, 0];
+                Assert(data.GetBytes(32, 8).AsSpan().SequenceEqual(expected),
+                    $"Unicode {layout} deletion 0x{opcode:X4} changed a short string");
+            }
+        }
+    }
+}
+
+static void TestUnicodeCharacterCutting()
+{
+    foreach ((uint opcode, bool fromRight, string layout) in new (uint, bool, string)[]
+        {
+            (0x0232, false, "Jvar"), (0x0233, false, "Svar"), (0x0234, false, "Jinfo"),
+            (0x0235, true, "Jvar"), (0x0236, true, "Svar"), (0x0237, true, "Jinfo")
+        })
+    {
+        DispatchFixture fixture = CreateDispatcher();
+        AccessPointer data = new();
+        data.SetupDataArray(64);
+        SetField(typeof(Dispatcher), fixture.Dispatcher, "ap", data);
+        WriteDataBytes(data, 32, [4, 0, 0, 0, 2, 0, 0, 0, 0xEE, 0xEE, 0x41, 0, 0x42, 0x30]);
+
+        if (layout == "Svar")
+        {
+            data.ResetDataIndex(0);
+            data.SetUl4Ms(4, 0x8000002A);
+        }
+        else if (layout == "Jinfo")
+        {
+            data.ResetDataIndex(0);
+            data.SetUl4Ms(16, 0x80000020);
+        }
+        else
+            data.ResetDataIndex(32);
+
+        fixture.Functions[opcode]();
+        uint expectedCharacter = fromRight ? 0x3042u : 0x0041u;
+        Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == expectedCharacter,
+            $"Unicode character cut 0x{opcode:X4} returned the wrong UCS-2 value");
+        if (layout == "Svar")
+        {
+            uint expectedAddress = fromRight ? 0x8000002A : 0x8000002C;
+            Assert(data.GetUl() == 2 && ReadDataWord(data, 4) == expectedAddress,
+                $"Unicode {layout} cut 0x{opcode:X4} updated the wrong Svar");
+        }
+        else
+        {
+            uint expectedMargin = fromRight ? 2u : 4u;
+            byte[] expected = [2, 0, 0, 0, (byte)expectedMargin, 0, 0, 0];
+            Assert(data.GetBytes(32, 8).AsSpan().SequenceEqual(expected),
+                $"Unicode {layout} cut 0x{opcode:X4} updated the wrong header");
+        }
+    }
+
+    foreach ((uint opcode, string layout) in new (uint, string)[]
+        {
+            (0x0232, "Jvar"), (0x0233, "Svar"), (0x0234, "Jinfo"),
+            (0x0235, "Jvar"), (0x0236, "Svar"), (0x0237, "Jinfo")
+        })
+    {
+        foreach (uint length in new uint[] { 0, 1 })
+        {
+            DispatchFixture fixture = CreateDispatcher();
+            AccessPointer data = new();
+            data.SetupDataArray(64);
+            SetField(typeof(Dispatcher), fixture.Dispatcher, "ap", data);
+            WriteDataBytes(data, 32, [.. BitConverter.GetBytes(length), 0, 0, 0, 0, 0xEE, 0xEE]);
+
+            if (layout == "Svar")
+            {
+                data.ResetDataIndex(0);
+                data.SetUl4Ms(length, 0x8000002A);
+            }
+            else if (layout == "Jinfo")
+            {
+                data.ResetDataIndex(0);
+                data.SetUl4Ms(16, 0x80000020);
+            }
+            else
+                data.ResetDataIndex(32);
+
+            fixture.Functions[opcode]();
+            Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 0,
+                $"Unicode character cut 0x{opcode:X4} did not return zero for length {length}");
+            if (layout == "Svar")
+                Assert(data.GetUl() == length && ReadDataWord(data, 4) == 0x8000002A,
+                    $"Unicode {layout} cut 0x{opcode:X4} changed a short Svar");
+            else
+            {
+                byte[] expected = [.. BitConverter.GetBytes(length), 0, 0, 0, 0];
+                Assert(data.GetBytes(32, 8).AsSpan().SequenceEqual(expected),
+                    $"Unicode {layout} cut 0x{opcode:X4} changed a short string");
+            }
+        }
+    }
+}
+
+static void TestUnicodeRangeCutting()
+{
+    foreach ((uint opcode, bool fromRight, string layout) in new (uint, bool, string)[]
+        {
+            (0x0238, false, "Jvar"), (0x0239, false, "Svar"), (0x023A, false, "Jinfo"),
+            (0x023B, true, "Jvar"), (0x023C, true, "Svar"), (0x023D, true, "Jinfo")
+        })
+    {
+        foreach (uint requested in new uint[] { 0, 1, 3 })
+        {
+            const uint recordAddress = 32;
+            const uint stringLength = 4;
+            uint bytes = Math.Min(stringLength, requested * 2);
+            uint margin = 2;
+            DispatchFixture fixture = CreateDispatcher();
+            AccessPointer data = new();
+            data.SetupDataArray(64);
+            SetField(typeof(Dispatcher), fixture.Dispatcher, "ap", data);
+            WriteDataBytes(data, recordAddress, [4, 0, 0, 0, 2, 0, 0, 0, 0xEE, 0xEE, 0x41, 0, 0x42, 0x30]);
+
+            if (layout == "Svar")
+            {
+                data.ResetDataIndex(0);
+                data.SetUl4Ms(stringLength, 0x8000002A);
+            }
+            else if (layout == "Jinfo")
+            {
+                data.ResetDataIndex(0);
+                data.SetUl4Ms(16, 0x80000020);
+            }
+            else
+                data.ResetDataIndex(recordAddress);
+
+            fixture.DataStack.PushUl(requested);
+            fixture.DataStack.PushUl(0);
+            fixture.Functions[opcode]();
+
+            uint expectedAddress = fromRight
+                ? 0x8000002Au + stringLength - bytes
+                : 0x8000002Au;
+            Assert(fixture.DataStack.PopUl() == bytes
+                && fixture.DataStack.PopUl() == expectedAddress
+                && fixture.DataStack.GetCurrentStackPointer() == fixture.InitialDataStackPointer,
+                $"Unicode range cut 0x{opcode:X4} returned the wrong Svar");
+
+            byte[] expectedResult = fromRight
+                ? bytes == 0 ? [] : bytes == 2 ? [0x42, 0x30] : [0x41, 0, 0x42, 0x30]
+                : bytes == 0 ? [] : bytes == 2 ? [0x41, 0] : [0x41, 0, 0x42, 0x30];
+            Assert(data.GetBytes(expectedAddress & 0x7FFFFFFF, bytes).AsSpan().SequenceEqual(expectedResult),
+                $"Unicode range cut 0x{opcode:X4} returned the wrong code units");
+
+            uint expectedLength = stringLength - bytes;
+            uint expectedMargin = fromRight ? margin : margin + bytes;
+            if (layout == "Svar")
+                Assert(data.GetUl() == expectedLength
+                    && ReadDataWord(data, 4) == (fromRight ? 0x8000002Au : 0x8000002Au + bytes),
+                    $"Unicode {layout} range cut 0x{opcode:X4} updated the wrong descriptor");
+            else
+            {
+                byte[] expectedHeader = [.. BitConverter.GetBytes(expectedLength), .. BitConverter.GetBytes(expectedMargin)];
+                Assert(data.GetBytes(recordAddress, 8).AsSpan().SequenceEqual(expectedHeader),
+                    $"Unicode {layout} range cut 0x{opcode:X4} updated the wrong header");
+            }
+        }
+    }
+}
+
+static void TestUnicodeSplitByPosition()
+{
+    foreach ((uint opcode, string layout) in new (uint, string)[]
+        {
+            (0x023E, "Jvar"), (0x023F, "Svar"), (0x0240, "Jinfo")
+        })
+    {
+        foreach (uint requestedPosition in new uint[] { 0, 1, 2, 4 })
+        {
+            const uint recordAddress = 32;
+            const uint stringLength = 6;
+            uint prefixBytes = requestedPosition switch
+            {
+                0 or 1 => 0,
+                2 => 2,
+                _ => 6
+            };
+            uint removedBytes = requestedPosition switch
+            {
+                0 => 0,
+                1 => 2,
+                2 => 4,
+                _ => 6
+            };
+            DispatchFixture fixture = CreateDispatcher();
+            AccessPointer data = new();
+            data.SetupDataArray(64);
+            SetField(typeof(Dispatcher), fixture.Dispatcher, "ap", data);
+            WriteDataBytes(data, recordAddress, [6, 0, 0, 0, 2, 0, 0, 0, 0xEE, 0xEE, 0x41, 0, 0x42, 0x30, 0x44, 0x30]);
+
+            if (layout == "Svar")
+            {
+                data.ResetDataIndex(0);
+                data.SetUl4Ms(stringLength, 0x8000002A);
+            }
+            else if (layout == "Jinfo")
+            {
+                data.ResetDataIndex(0);
+                data.SetUl4Ms(16, 0x80000020);
+            }
+            else
+                data.ResetDataIndex(recordAddress);
+
+            fixture.DataStack.PushUl(requestedPosition);
+            fixture.DataStack.PushUl(0);
+            fixture.Functions[opcode]();
+            Assert(fixture.DataStack.PopUl() == prefixBytes
+                && fixture.DataStack.PopUl() == 0x8000002A
+                && fixture.DataStack.GetCurrentStackPointer() == fixture.InitialDataStackPointer,
+                $"Unicode split 0x{opcode:X4} returned the wrong prefix layout");
+
+            byte[] expectedPrefix = prefixBytes switch
+            {
+                0 => [],
+                2 => [0x41, 0],
+                _ => [0x41, 0, 0x42, 0x30, 0x44, 0x30]
+            };
+            Assert(data.GetBytes(42, prefixBytes).AsSpan().SequenceEqual(expectedPrefix),
+                $"Unicode split 0x{opcode:X4} returned the wrong prefix bytes");
+
+            uint expectedLength = stringLength - removedBytes;
+            uint expectedMargin = 2 + removedBytes;
+            if (layout == "Svar")
+                Assert(data.GetUl() == expectedLength
+                    && ReadDataWord(data, 4) == 0x8000002Au + removedBytes,
+                    $"Unicode {layout} split 0x{opcode:X4} updated the wrong descriptor");
+            else
+            {
+                byte[] expectedHeader = [.. BitConverter.GetBytes(expectedLength), .. BitConverter.GetBytes(expectedMargin)];
+                Assert(data.GetBytes(recordAddress, 8).AsSpan().SequenceEqual(expectedHeader),
+                    $"Unicode {layout} split 0x{opcode:X4} updated the wrong header");
+            }
+        }
+    }
+
+    foreach ((uint opcode, string layout) in new (uint, string)[]
+        {
+            (0x023E, "Jvar"), (0x023F, "Svar"), (0x0240, "Jinfo")
+        })
+    {
+        DispatchFixture fixture = CreateDispatcher();
+        AccessPointer data = new();
+        data.SetupDataArray(64);
+        SetField(typeof(Dispatcher), fixture.Dispatcher, "ap", data);
+        WriteDataBytes(data, 32, [1, 0, 0, 0, 2, 0, 0, 0, 0xEE, 0xEE, 0x41]);
+
+        if (layout == "Svar")
+        {
+            data.ResetDataIndex(0);
+            data.SetUl4Ms(1, 0x8000002A);
+        }
+        else if (layout == "Jinfo")
+        {
+            data.ResetDataIndex(0);
+            data.SetUl4Ms(16, 0x80000020);
+        }
+        else
+            data.ResetDataIndex(32);
+
+        fixture.DataStack.PushUl(1);
+        fixture.DataStack.PushUl(0);
+        fixture.Functions[opcode]();
+        Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 0x8000002A,
+            $"Unicode split 0x{opcode:X4} did not return an empty prefix for a short string");
+        if (layout == "Svar")
+            Assert(data.GetUl() == 1 && ReadDataWord(data, 4) == 0x8000002A,
+                $"Unicode {layout} split 0x{opcode:X4} changed a short Svar");
+        else
+            Assert(data.GetBytes(32, 8).AsSpan().SequenceEqual(new byte[] { 1, 0, 0, 0, 2, 0, 0, 0 }),
+                $"Unicode {layout} split 0x{opcode:X4} changed a short string");
+    }
+}
+
+static void TestUnicodeRangeDeletion()
+{
+    foreach ((uint opcode, bool fromRight, string layout) in new (uint, bool, string)[]
+        {
+            (0x0241, false, "Jvar"), (0x0242, false, "Svar"), (0x0243, false, "Jinfo"),
+            (0x0244, true, "Jvar"), (0x0245, true, "Svar"), (0x0246, true, "Jinfo")
+        })
+    {
+        foreach (uint requested in new uint[] { 0, 1, 3 })
+        {
+            const uint stringLength = 4;
+            uint bytes = Math.Min(stringLength, requested * 2);
+            DispatchFixture fixture = CreateDispatcher();
+            AccessPointer data = new();
+            data.SetupDataArray(64);
+            SetField(typeof(Dispatcher), fixture.Dispatcher, "ap", data);
+            WriteDataBytes(data, 32, [4, 0, 0, 0, 2, 0, 0, 0, 0xEE, 0xEE, 0x41, 0, 0x42, 0x30]);
+
+            if (layout == "Svar")
+            {
+                data.ResetDataIndex(0);
+                data.SetUl4Ms(stringLength, 0x8000002A);
+            }
+            else if (layout == "Jinfo")
+            {
+                data.ResetDataIndex(0);
+                data.SetUl4Ms(16, 0x80000020);
+            }
+            else
+                data.ResetDataIndex(32);
+
+            fixture.DataStack.PushUl(requested);
+            fixture.DataStack.PushUl(0);
+            fixture.Functions[opcode]();
+            Assert(fixture.DataStack.GetCurrentStackPointer() == fixture.InitialDataStackPointer,
+                $"Unicode range deletion 0x{opcode:X4} consumed the wrong stack words");
+
+            uint expectedLength = stringLength - bytes;
+            uint expectedMargin = fromRight ? 2u : 2u + bytes;
+            if (layout == "Svar")
+                Assert(data.GetUl() == expectedLength
+                    && ReadDataWord(data, 4) == (fromRight ? 0x8000002Au : 0x8000002Au + bytes),
+                    $"Unicode {layout} range deletion 0x{opcode:X4} updated the wrong descriptor");
+            else
+            {
+                byte[] expectedHeader = [.. BitConverter.GetBytes(expectedLength), .. BitConverter.GetBytes(expectedMargin)];
+                Assert(data.GetBytes(32, 8).AsSpan().SequenceEqual(expectedHeader),
+                    $"Unicode {layout} range deletion 0x{opcode:X4} updated the wrong header");
+            }
+        }
+    }
+}
+
+static void TestUnicodeCharacterCountingAndSelection()
+{
+    DispatchFixture fixture = CreateDispatcher();
+    AccessPointer data = AttachDataPointer(fixture, 128);
+    const uint address = 0x80000040;
+    byte[] content = [0x41, 0, 0x42, 0x30, 0x43, 0];
+    WriteDataBytes(data, 64, content);
+
+    void PushString(uint length)
+    {
+        fixture.DataStack.PushUl(address);
+        fixture.DataStack.PushUl(length);
+    }
+
+    void AssertQuad(uint opcode, uint expected, string context)
+    {
+        fixture.Functions[opcode]();
+        Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == expected,
+            $"Unicode {context} returned the wrong value");
+    }
+
+    PushString((uint)content.Length);
+    AssertQuad(0x0247, 3, "character count");
+    PushString((uint)content.Length);
+    AssertQuad(0x0248, 0x41, "first character");
+    PushString((uint)content.Length);
+    AssertQuad(0x0249, 0x43, "last character");
+
+    void PushPosition(uint position)
+    {
+        PushString((uint)content.Length);
+        fixture.DataStack.PushUl(position);
+        fixture.DataStack.PushUl(0);
+    }
+
+    PushPosition(2);
+    AssertQuad(0x024A, 0x3042, "second character from the left");
+    PushPosition(2);
+    AssertQuad(0x024B, 0x3042, "second character from the right");
+    PushPosition(0);
+    AssertQuad(0x024A, 0, "zero position");
+    PushPosition(4);
+    AssertQuad(0x024B, 0, "position beyond the string");
+
+    PushString(0);
+    AssertQuad(0x0247, 0, "empty character count");
+    PushString(1);
+    AssertQuad(0x0248, 0, "short first character");
+    PushString(1);
+    AssertQuad(0x0249, 0, "short last character");
+}
+
+static void TestUnicodeRangeExtraction()
+{
+    DispatchFixture fixture = CreateDispatcher();
+    const uint address = 0x80000040;
+
+    void PushString(uint length, uint requested)
+    {
+        fixture.DataStack.PushUl(address);
+        fixture.DataStack.PushUl(length);
+        fixture.DataStack.PushUl(requested);
+        fixture.DataStack.PushUl(0);
+    }
+
+    void AssertRange(uint opcode, uint expectedAddress, uint expectedLength, string context)
+    {
+        fixture.Functions[opcode]();
+        Assert(fixture.DataStack.PopUl() == expectedLength
+            && fixture.DataStack.PopUl() == expectedAddress,
+            $"Unicode {context} returned the wrong range");
+    }
+
+    PushString(6, 2);
+    AssertRange(0x024C, address, 4, "left extraction");
+    PushString(6, 2);
+    AssertRange(0x024D, address + 2, 4, "right extraction");
+    PushString(5, 2);
+    AssertRange(0x024D, address + 1, 4, "right extraction clamps odd byte lengths");
+    PushString(6, 0);
+    AssertRange(0x024C, address, 0, "zero-length extraction");
+    PushString(6, uint.MaxValue);
+    AssertRange(0x024D, address, 6, "oversized extraction");
+}
+
+static void TestUnicodeSearch()
+{
+    DispatchFixture fixture = CreateDispatcher();
+    AccessPointer data = AttachDataPointer(fixture, 128);
+    const uint orgAddress = 0x80000040;
+    const uint keyAddress = 0x80000060;
+    byte[] org = [0x41, 0, 0x42, 0x30, 0x43, 0, 0x42, 0x30];
+    byte[] key = [0x42, 0x30];
+    WriteDataBytes(data, 64, org);
+    WriteDataBytes(data, 96, key);
+
+    void PushString(uint address, uint length)
+    {
+        fixture.DataStack.PushUl(address);
+        fixture.DataStack.PushUl(length);
+    }
+
+    void AssertQuad(uint opcode, uint expected, string context)
+    {
+        fixture.Functions[opcode]();
+        Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == expected,
+            $"Unicode {context} returned the wrong position");
+    }
+
+    PushString(orgAddress, (uint)org.Length);
+    fixture.DataStack.PushUl(0x3042);
+    fixture.DataStack.PushUl(0);
+    AssertQuad(0x024E, 2, "character search");
+
+    PushString(orgAddress, (uint)org.Length);
+    fixture.DataStack.PushUl(0x9999);
+    fixture.DataStack.PushUl(0);
+    AssertQuad(0x024E, 0, "missing character search");
+
+    PushString(orgAddress, (uint)org.Length);
+    PushString(keyAddress, (uint)key.Length);
+    AssertQuad(0x024F, 2, "string search");
+    fixture.Functions[0x01DB]();
+    Assert(fixture.DataStack.PopUl() == 4
+        && fixture.DataStack.PopUl() == orgAddress + 4,
+        "Unicode string search did not preserve the remaining suffix");
+
+    PushString(orgAddress, (uint)org.Length);
+    PushString(keyAddress, 0);
+    AssertQuad(0x024F, 0, "empty key search");
+}
+
+static void TestUnicodeSvarOpcodes()
+{
+    const uint address = 0x80000040;
+    const uint keyAddress = 0x80000060;
+    byte[] content = [0x41, 0, 0x42, 0x30, 0x43, 0];
+
+    (DispatchFixture fixture, AccessPointer data) CreateSvar()
+    {
+        DispatchFixture newFixture = CreateDispatcher();
+        AccessPointer newData = AttachDataPointer(newFixture, 128);
+        WriteDataBytes(newData, 64, content);
+        WriteDataBytes(newData, 96, [0x42, 0x30]);
+        SetStringReference(newData, address, (uint)content.Length);
+        return (newFixture, newData);
+    }
+
+    void PushCount(DispatchFixture fixture, uint count)
+    {
+        fixture.DataStack.PushUl(count);
+        fixture.DataStack.PushUl(0);
+    }
+
+    void AssertQuad(DispatchFixture fixture, uint opcode, uint expected, string context)
+    {
+        fixture.Functions[opcode]();
+        Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == expected,
+            $"Unicode Svar {context} returned the wrong value");
+    }
+
+    void AssertRange(DispatchFixture fixture, uint opcode, uint count,
+        uint expectedAddress, uint expectedLength, string context)
+    {
+        PushCount(fixture, count);
+        fixture.Functions[opcode]();
+        Assert(fixture.DataStack.PopUl() == expectedLength
+            && fixture.DataStack.PopUl() == expectedAddress,
+            $"Unicode Svar {context} returned the wrong range");
+    }
+
+    void AssertDescriptor(AccessPointer data, uint expectedAddress, uint expectedLength, string context)
+    {
+        Assert(data.GetUl() == expectedLength && ReadDataWord(data, 4) == expectedAddress,
+            $"Unicode Svar {context} updated the wrong descriptor");
+    }
+
+    (DispatchFixture fixture, AccessPointer data) state = CreateSvar();
+    state.fixture.Functions[0x0250]();
+    AssertDescriptor(state.data, address + 2, 4, "left single-character deletion");
+
+    state = CreateSvar();
+    state.fixture.Functions[0x0251]();
+    AssertDescriptor(state.data, address, 4, "right single-character deletion");
+
+    state = CreateSvar();
+    AssertQuad(state.fixture, 0x0252, 0x41, "left single-character cut");
+    AssertDescriptor(state.data, address + 2, 4, "left single-character cut");
+
+    state = CreateSvar();
+    AssertQuad(state.fixture, 0x0253, 0x43, "right single-character cut");
+    AssertDescriptor(state.data, address, 4, "right single-character cut");
+
+    state = CreateSvar();
+    AssertRange(state.fixture, 0x0254, 2, address, 4, "left character-range cut");
+    AssertDescriptor(state.data, address + 4, 2, "left character-range cut");
+
+    state = CreateSvar();
+    AssertRange(state.fixture, 0x0255, 2, address + 2, 4, "right character-range cut");
+    AssertDescriptor(state.data, address, 2, "right character-range cut");
+
+    state = CreateSvar();
+    AssertRange(state.fixture, 0x0256, 2, address, 2, "character delimiter split");
+    AssertDescriptor(state.data, address + 4, 2, "character delimiter split");
+
+    state = CreateSvar();
+    PushCount(state.fixture, 2);
+    state.fixture.Functions[0x0257]();
+    AssertDescriptor(state.data, address + 4, 2, "left character-range deletion");
+
+    state = CreateSvar();
+    PushCount(state.fixture, 2);
+    state.fixture.Functions[0x0258]();
+    AssertDescriptor(state.data, address, 2, "right character-range deletion");
+
+    state = CreateSvar();
+    AssertQuad(state.fixture, 0x0259, 0x41, "first character selection");
+    state = CreateSvar();
+    AssertQuad(state.fixture, 0x025A, 0x43, "last character selection");
+
+    state = CreateSvar();
+    PushCount(state.fixture, 2);
+    AssertQuad(state.fixture, 0x025B, 0x3042, "left indexed character selection");
+    state = CreateSvar();
+    PushCount(state.fixture, 2);
+    AssertQuad(state.fixture, 0x025C, 0x3042, "right indexed character selection");
+
+    state = CreateSvar();
+    AssertRange(state.fixture, 0x025D, 2, address, 4, "left range selection");
+    AssertDescriptor(state.data, address, 6, "left range selection");
+    state = CreateSvar();
+    AssertRange(state.fixture, 0x025E, 2, address + 2, 4, "right range selection");
+    AssertDescriptor(state.data, address, 6, "right range selection");
+
+    state = CreateSvar();
+    state.fixture.DataStack.PushUl(0x3042);
+    state.fixture.DataStack.PushUl(0);
+    AssertQuad(state.fixture, 0x025F, 2, "character search");
+
+    state = CreateSvar();
+    state.fixture.DataStack.PushUl(keyAddress);
+    state.fixture.DataStack.PushUl(2);
+    AssertQuad(state.fixture, 0x0260, 2, "string search");
+    state.fixture.Functions[0x01DB]();
+    uint remainingLength = state.fixture.DataStack.PopUl();
+    uint remainingAddress = state.fixture.DataStack.PopUl();
+    Assert(remainingLength == 2 && remainingAddress == address + 4,
+        $"Unicode Svar string search returned suffix {remainingAddress:X8}/{remainingLength}");
+}
+
+static void TestEnvironmentVariableLookup()
+{
+    const string key = "MIND8DISPATCH_TEST_ENV";
+    string? originalValue = Environment.GetEnvironmentVariable(key);
+    uint address = 0;
+    try
+    {
+        Environment.SetEnvironmentVariable(key, "VALUE");
+        DispatchFixture fixture = CreateDispatcher();
+        address = fixture.McodePointer.AppendBytes(System.Text.Encoding.ASCII.GetBytes(key + '\0'));
+        fixture.DataStack.PushUl(address);
+        fixture.DataStack.PushUl(0);
+        fixture.Functions[0x0262]();
+        Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 1,
+            "environment variable lookup did not report success");
+        Assert(fixture.DataStack.PopUl() == 0, "environment value pointer high word was not zero");
+        uint valueAddress = fixture.DataStack.PopUl();
+        byte[] valueBytes = fixture.McodePointer.GetUb(valueAddress, 6);
+        Assert(valueBytes.SequenceEqual(new byte[] { 86, 65, 76, 85, 69, 0 }),
+            $"environment variable lookup returned the wrong value: {Convert.ToHexString(valueBytes)}");
+
+        Environment.SetEnvironmentVariable(key, null);
+        fixture = CreateDispatcher();
+        address = fixture.McodePointer.AppendBytes(System.Text.Encoding.ASCII.GetBytes(key + '\0'));
+        fixture.DataStack.PushUl(address);
+        fixture.DataStack.PushUl(0);
+        fixture.Functions[0x0262]();
+        Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 0
+            && fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 0,
+            "missing environment variable did not return empty stack pairs");
+    }
+    finally
+    {
+        Environment.SetEnvironmentVariable(key, originalValue);
+    }
+}
+
+static void TestControlSignalFlags()
+{
+    DispatchFixture fixture = CreateDispatcher();
+    fixture.Functions[0x0267]();
+    MethodInfo handler = typeof(Dispatcher).GetMethod(
+        "HandleConsoleCancelKeyPress", BindingFlags.Static | BindingFlags.NonPublic)!;
+
+    static ConsoleCancelEventArgs CreateCancelArgs(ConsoleSpecialKey key) =>
+        (ConsoleCancelEventArgs)Activator.CreateInstance(
+            typeof(ConsoleCancelEventArgs), BindingFlags.Instance | BindingFlags.NonPublic,
+            binder: null, args: [key], culture: null)!;
+
+    ConsoleCancelEventArgs ctrlC = CreateCancelArgs(ConsoleSpecialKey.ControlC);
+    handler.Invoke(null, [null, ctrlC]);
+    Assert(ctrlC.Cancel, "suppressed Ctrl+C was not cancelled");
+    fixture.Functions[0x0265]();
+    Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 1,
+        "Ctrl+C signal was not reported");
+    fixture.Functions[0x0265]();
+    Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 0,
+        "Ctrl+C signal flag was not reset after reading");
+    fixture.Functions[0x0268]();
+
+    fixture.Functions[0x0269]();
+    ConsoleCancelEventArgs ctrlBreak = CreateCancelArgs(ConsoleSpecialKey.ControlBreak);
+    handler.Invoke(null, [null, ctrlBreak]);
+    Assert(ctrlBreak.Cancel, "suppressed Ctrl+Break was not cancelled");
+    fixture.Functions[0x0266]();
+    Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 1,
+        "Ctrl+Break signal was not reported");
+    fixture.Functions[0x0266]();
+    Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 0,
+        "Ctrl+Break signal flag was not reset after reading");
+}
+
+static void TestTimeFunctions()
+{
+    DispatchFixture fixture = CreateDispatcher();
+    fixture.DataStack.SetupStackArray(128);
+
+    void PushQuad(uint value)
+    {
+        fixture.DataStack.PushUl(value);
+        fixture.DataStack.PushUl(0);
+    }
+
+    uint PopQuad()
+    {
+        Assert(fixture.DataStack.PopUl() == 0, "time result quad has a nonzero high word");
+        return fixture.DataStack.PopUl();
+    }
+
+    PushQuad(0);
+    fixture.Functions[0x026A]();
+    Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 1,
+        "ftime support query returned the wrong flag");
+
+    long before = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+    PushQuad(1);
+    fixture.Functions[0x026A]();
+    uint timestamp = PopQuad();
+    Assert(timestamp >= before && timestamp <= DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+        "time() returned a timestamp outside the call interval");
+
+    PushQuad(2);
+    fixture.Functions[0x026A]();
+    uint milliseconds = PopQuad();
+    Assert(milliseconds <= 999,
+        "ftime() returned invalid milliseconds");
+    uint ftimeSeconds = PopQuad();
+    Assert(ftimeSeconds >= before && ftimeSeconds <= DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+        "ftime() returned a timestamp outside the call interval");
+
+    PushQuad(0);
+    fixture.Functions[0x026B]();
+    DateTime expected = DateTimeOffset.FromUnixTimeSeconds(0).LocalDateTime;
+    uint[] fields =
+    [
+        PopQuad(), PopQuad(), PopQuad(), PopQuad(), PopQuad(), PopQuad(), PopQuad()
+    ];
+    Assert(fields.SequenceEqual(new uint[]
+        {
+            (uint)expected.Second, (uint)expected.Minute, (uint)expected.Hour,
+            (uint)expected.DayOfWeek, (uint)expected.Day, (uint)expected.Month, (uint)expected.Year
+        }),
+        "localtime returned invalid calendar fields or stack order");
+
+    PushQuad(0);
+    fixture.Functions[0x026C]();
+    uint textLength = fixture.DataStack.PopUl();
+    uint textAddress = fixture.DataStack.PopUl();
+    string actual = System.Text.Encoding.ASCII.GetString(fixture.McodePointer.GetUb(textAddress, textLength));
+    string expectedText = expected.ToString(
+        "ddd MMM dd HH:mm:ss yyyy", System.Globalization.CultureInfo.InvariantCulture);
+    Assert(actual == expectedText, "ctime returned the wrong formatted local time");
+
+    PushQuad(0);
+    fixture.Functions[0x0290]();
+    uint[] utcFields = [PopQuad(), PopQuad(), PopQuad(), PopQuad(), PopQuad(), PopQuad(), PopQuad()];
+    Assert(utcFields.SequenceEqual(new uint[] { 0, 0, 0, 4, 1, 1, 1970 }),
+        "gmtime returned incorrect UTC calendar fields or stack order");
+
+    PushQuad(2024);
+    PushQuad(2);
+    PushQuad(29);
+    PushQuad(0);
+    PushQuad(12);
+    PushQuad(34);
+    PushQuad(56);
+    fixture.Functions[0x0291]();
+    uint[] normalizedFields = [PopQuad(), PopQuad(), PopQuad(), PopQuad(), PopQuad(), PopQuad(), PopQuad(), PopQuad()];
+    DateTime normalizedLocalTime = new(2024, 2, 29, 12, 34, 56, DateTimeKind.Unspecified);
+    uint expectedTimestamp = unchecked((uint)new DateTimeOffset(normalizedLocalTime,
+        TimeZoneInfo.Local.GetUtcOffset(normalizedLocalTime)).ToUnixTimeSeconds());
+    uint[] expectedNormalizedFields =
+        {
+            expectedTimestamp, 56, 34, 12, 4, 29, 2, 2024
+        };
+    Assert(normalizedFields.SequenceEqual(expectedNormalizedFields),
+        $"mktime returned [{string.Join(", ", normalizedFields)}], expected [{string.Join(", ", expectedNormalizedFields)}]");
+
+    PushQuad(0);
+    fixture.Functions[0x0292]();
+    _ = fixture.DataStack.PopUl();
+    uint asctimeAddress = fixture.DataStack.PopUl();
+    string expectedAsctime = $"{normalizedLocalTime.ToString("ddd MMM", System.Globalization.CultureInfo.InvariantCulture)} " +
+        $"29 12:34:56 2024\n\0";
+    Assert(fixture.McodePointer.GetUb(asctimeAddress, (uint)expectedAsctime.Length)
+        .AsSpan().SequenceEqual(System.Text.Encoding.ASCII.GetBytes(expectedAsctime)),
+        "asctime returned an incorrect C-format timestamp string");
+
+    PushQuad(2024);
+    PushQuad(13);
+    PushQuad(0);
+    PushQuad(0);
+    PushQuad(25);
+    PushQuad(uint.MaxValue);
+    PushQuad(61);
+    fixture.Functions[0x0291]();
+    uint[] overflowNormalizedFields = [PopQuad(), PopQuad(), PopQuad(), PopQuad(), PopQuad(), PopQuad(), PopQuad(), PopQuad()];
+    DateTime overflowNormalizedTime = new(2025, 1, 1, 1, 0, 1, DateTimeKind.Unspecified);
+    uint overflowTimestamp = unchecked((uint)new DateTimeOffset(overflowNormalizedTime,
+        TimeZoneInfo.Local.GetUtcOffset(overflowNormalizedTime)).ToUnixTimeSeconds());
+    Assert(overflowNormalizedFields.SequenceEqual(new uint[]
+        {
+            overflowTimestamp, 1, 0, 1, 3, 1, 1, 2025
+        }),
+        "mktime did not normalize out-of-range calendar fields");
+}
+
+static void TestNativeAllocation()
+{
+    DispatchFixture fixture = CreateDispatcher();
+
+    void PushQuad(uint value)
+    {
+        fixture.DataStack.PushUl(value);
+        fixture.DataStack.PushUl(0);
+    }
+
+    uint PopQuad()
+    {
+        Assert(fixture.DataStack.PopUl() == 0, "allocation result has a nonzero high word");
+        return fixture.DataStack.PopUl();
+    }
+
+    PushQuad(8);
+    fixture.Functions[0x026F]();
+    uint firstAddress = PopQuad();
+    Assert(firstAddress >= 0x20000000, "allocation returned an invalid virtual address");
+    fixture.McodePointer.WriteBytes(firstAddress, new byte[] { 1, 2, 3, 4 });
+    Assert(fixture.McodePointer.GetUb(firstAddress, 4).SequenceEqual(new byte[] { 1, 2, 3, 4 }),
+        "allocated memory did not retain written bytes");
+
+    PushQuad(4);
+    fixture.Functions[0x026F]();
+    uint secondAddress = PopQuad();
+    Assert(secondAddress != firstAddress, "simultaneous allocations overlap");
+
+    PushQuad(firstAddress);
+    fixture.Functions[0x0270]();
+    bool freedReadRejected = false;
+    try { fixture.McodePointer.GetUb(firstAddress, 1); }
+    catch (ArgumentOutOfRangeException) { freedReadRejected = true; }
+    Assert(freedReadRejected, "freed memory remained readable");
+
+    PushQuad(8);
+    fixture.Functions[0x026F]();
+    uint reusedAddress = PopQuad();
+    Assert(reusedAddress == firstAddress, "freed allocation was not reused");
+
+    PushQuad(0);
+    fixture.Functions[0x0270]();
+    PushQuad(uint.MaxValue);
+    fixture.Functions[0x026F]();
+    Assert(PopQuad() == 0, "unrepresentable allocation did not return NULL");
+    PushQuad(reusedAddress);
+    fixture.Functions[0x0270]();
+    PushQuad(secondAddress);
+    fixture.Functions[0x0270]();
+
+    fixture.McodePointer.SetupMcodeArray([]);
+    bool staleAllocationRejected = false;
+    try { fixture.McodePointer.GetUb(reusedAddress, 1); }
+    catch (ArgumentOutOfRangeException) { staleAllocationRejected = true; }
+    Assert(staleAllocationRejected, "reloading M-code retained stale heap allocations");
+    PushQuad(1);
+    fixture.Functions[0x026F]();
+    uint resetAddress = PopQuad();
+    Assert(resetAddress == firstAddress, "M-code reload did not reset the virtual heap");
+    PushQuad(resetAddress);
+    fixture.Functions[0x0270]();
+}
+
+static void TestStandardInput()
+{
+    DispatchFixture fixture = CreateDispatcher();
+    uint address = fixture.McodePointer.AllocateBytes(4);
+    fixture.McodePointer.WriteBytes(address, new byte[] { 0xAA, 0xAA, 0xAA, 0xAA });
+    MethodInfo readInput = typeof(Dispatcher).GetMethod(
+        "ItigyoNyuryoku0", BindingFlags.Instance | BindingFlags.NonPublic,
+        binder: null, types: [typeof(Stream)], modifiers: null)!;
+
+    void PushQuad(uint value)
+    {
+        fixture.DataStack.PushUl(value);
+        fixture.DataStack.PushUl(0);
+    }
+
+    uint PopQuad()
+    {
+        Assert(fixture.DataStack.PopUl() == 0, "input result has a nonzero high word");
+        return fixture.DataStack.PopUl();
+    }
+
+    PushQuad(address);
+    PushQuad(4);
+    readInput.Invoke(fixture.Dispatcher, [new MemoryStream(new byte[] { 65, 66, 67 })]);
+    Assert(PopQuad() == 3, "standard input returned the wrong byte count");
+    Assert(fixture.McodePointer.GetUb(address, 4).SequenceEqual(new byte[] { 65, 66, 67, 0xAA }),
+        "standard input altered bytes outside the number read");
+
+    PushQuad(address);
+    PushQuad(uint.MaxValue);
+    readInput.Invoke(fixture.Dispatcher, [new MemoryStream()]);
+    Assert(PopQuad() == uint.MaxValue, "an unrepresentable read length did not return -1");
+    fixture.McodePointer.FreeBytes(address);
+}
+
+static void TestCurrentDirectoryFunctions()
+{
+    string originalDirectory = Directory.GetCurrentDirectory();
+    string temporaryDirectory = Path.Combine(
+        Path.GetTempPath(), $"mind8dispatch-cwd-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(temporaryDirectory);
+    try
+    {
+        DispatchFixture fixture = CreateDispatcher();
+        uint bufferAddress = fixture.McodePointer.AppendBytes(new byte[512]);
+        var shiftJis = System.Text.Encoding.GetEncoding("shift_jis");
+
+        void PushQuad(uint value)
+        {
+            fixture.DataStack.PushUl(value);
+            fixture.DataStack.PushUl(0);
+        }
+
+        void PushStringPointer(uint address, uint length)
+        {
+            fixture.DataStack.PushUl(address);
+            fixture.DataStack.PushUl(length);
+        }
+
+        uint PopQuad()
+        {
+            Assert(fixture.DataStack.PopUl() == 0, "directory result has a nonzero high word");
+            return fixture.DataStack.PopUl();
+        }
+
+        PushStringPointer(bufferAddress, 0);
+        PushQuad(512);
+        fixture.Functions[0x0271]();
+        Assert(PopQuad() == 0, "getcwd reported an unexpected error");
+        uint returnedLength = PopQuad();
+        byte[] expectedPath = shiftJis.GetBytes(originalDirectory);
+        Assert(returnedLength == expectedPath.Length
+            && fixture.McodePointer.GetUb(bufferAddress, returnedLength)
+                .SequenceEqual(expectedPath)
+            && fixture.McodePointer.GetUb(bufferAddress + returnedLength, 1)[0] == 0,
+            "getcwd returned the wrong path or omitted its terminator");
+
+        PushStringPointer(bufferAddress, 0);
+        PushQuad(1);
+        fixture.Functions[0x0271]();
+        Assert(PopQuad() == 34 && PopQuad() == 0, "short getcwd buffer returned the wrong result");
+        fixture.Functions[0x0273]();
+        Assert(PopQuad() == 34, "errno did not preserve the getcwd failure");
+
+        uint pathAddress = fixture.McodePointer.AppendBytes(
+            [.. shiftJis.GetBytes(temporaryDirectory), 0]);
+        PushStringPointer(pathAddress, (uint)temporaryDirectory.Length);
+        fixture.Functions[0x0272]();
+        Assert(PopQuad() == 0 && Directory.GetCurrentDirectory() == temporaryDirectory,
+            "chdir did not change the process directory");
+
+        uint missingPathAddress = fixture.McodePointer.AppendBytes(
+            [.. shiftJis.GetBytes(Path.Combine(temporaryDirectory, "missing")), 0]);
+        PushStringPointer(missingPathAddress, 0);
+        fixture.Functions[0x0272]();
+        Assert(PopQuad() == 2, "missing chdir target returned the wrong error");
+        fixture.Functions[0x0273]();
+        Assert(PopQuad() == 2, "errno did not preserve the chdir failure");
+
+        fixture.Functions[0x0275]();
+        Assert(PopQuad() == 2, "ENOENT constant is incorrect");
+        fixture.Functions[0x0276]();
+        Assert(PopQuad() == 28, "ENOSPC constant is incorrect");
+    }
+    finally
+    {
+        Directory.SetCurrentDirectory(originalDirectory);
+        Directory.Delete(temporaryDirectory);
+    }
+}
+
+static void TestErrnoFunctions()
+{
+    DispatchFixture fixture = CreateDispatcher();
+
+    void PushQuad(uint value)
+    {
+        fixture.DataStack.PushUl(value);
+        fixture.DataStack.PushUl(0);
+    }
+
+    uint PopQuad()
+    {
+        Assert(fixture.DataStack.PopUl() == 0, "errno result has a nonzero high word");
+        return fixture.DataStack.PopUl();
+    }
+
+    PushQuad(2);
+    fixture.Functions[0x0274]();
+    uint messageAddress = PopQuad();
+    Assert(messageAddress != 0, "strerror returned a null string pointer");
+    byte[] messageBytes = [];
+    for (uint offset = 0; offset < 256; offset++)
+    {
+        byte value = fixture.McodePointer.GetUb(messageAddress + offset, 1)[0];
+        if (value == 0)
+            break;
+        messageBytes = [.. messageBytes, value];
+    }
+    Assert(messageBytes.Length > 0 && messageBytes.Length < 256,
+        "strerror did not return a nonempty null-terminated message");
+
+    fixture.Functions[0x0277]();
+    Assert(PopQuad() == 12, "ENOMEM constant is incorrect");
+    fixture.Functions[0x0278]();
+    Assert(PopQuad() == 4, "EINTR constant is incorrect");
+    fixture.Functions[0x0279]();
+    Assert(PopQuad() == 36, "ENAMETOOLONG constant is incorrect");
+}
+
+static void TestFileOperations()
+{
+    string directory = Path.Combine(Path.GetTempPath(), $"mind8dispatch-file-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(directory);
+    string stage = "create";
+    try
+    {
+        DispatchFixture fixture = CreateDispatcher();
+        var shiftJis = System.Text.Encoding.GetEncoding("shift_jis");
+        uint pathAddress = fixture.McodePointer.AppendBytes(
+            [.. shiftJis.GetBytes(Path.Combine(directory, "data.bin")), 0]);
+        uint writeAddress = fixture.McodePointer.AppendBytes([65, 66, 67]);
+        uint readAddress = fixture.McodePointer.AppendBytes(new byte[3]);
+
+        void PushQuad(uint value)
+        {
+            fixture.DataStack.PushUl(value);
+            fixture.DataStack.PushUl(0);
+        }
+
+        uint PopQuad()
+        {
+            Assert(fixture.DataStack.PopUl() == 0, "file operation result has a nonzero high word");
+            return fixture.DataStack.PopUl();
+        }
+
+        PushQuad(pathAddress);
+        fixture.Functions[0x027A]();
+        Assert(PopQuad() == 0, "create returned an error");
+        uint handle = PopQuad();
+        Assert(handle >= 3, "create did not return a valid descriptor");
+
+        stage = "write";
+        fixture.DataStack.PushUl(writeAddress);
+        fixture.DataStack.PushUl(3);
+        PushQuad(handle);
+        fixture.Functions[0x0284]();
+        uint writeError = PopQuad();
+        uint writeCount = PopQuad();
+        Assert(writeError == 0 && writeCount == 3,
+            $"write returned {writeCount} bytes and errno {writeError}");
+
+        stage = "seek";
+        PushQuad(0);
+        PushQuad(handle);
+        PushQuad(0);
+        fixture.Functions[0x027F]();
+        Assert(PopQuad() == 0 && PopQuad() == 0, "SEEK_SET did not rewind the file");
+
+        stage = "read";
+        fixture.DataStack.PushUl(readAddress);
+        fixture.DataStack.PushUl(3);
+        PushQuad(handle);
+        fixture.Functions[0x0283]();
+        Assert(PopQuad() == 0 && PopQuad() == 3, "read returned the wrong byte count or error");
+        Assert(fixture.McodePointer.GetUb(readAddress, 3).SequenceEqual(new byte[] { 65, 66, 67 }),
+            "read did not copy file bytes into the M-code buffer");
+
+        stage = "seek current";
+        PushQuad(uint.MaxValue);
+        PushQuad(handle);
+        PushQuad(1);
+        fixture.Functions[0x027F]();
+        Assert(PopQuad() == 0 && PopQuad() == 2, "SEEK_CUR did not apply the relative offset");
+
+        stage = "seek end";
+        PushQuad(0);
+        PushQuad(handle);
+        PushQuad(2);
+        fixture.Functions[0x027F]();
+        Assert(PopQuad() == 0 && PopQuad() == 3, "SEEK_END did not return the file length");
+
+        stage = "invalid seek origin";
+        PushQuad(0);
+        PushQuad(handle);
+        PushQuad(3);
+        fixture.Functions[0x027F]();
+        Assert(PopQuad() == 22 && PopQuad() == 0, "invalid seek origin did not return EINVAL");
+
+        stage = "close";
+        PushQuad(handle);
+        fixture.Functions[0x027E]();
+        Assert(PopQuad() == 0, "close returned an error for an open descriptor");
+
+        stage = "open read-only";
+        PushQuad(pathAddress);
+        fixture.Functions[0x027C]();
+        Assert(PopQuad() == 0, "open returned an error while reopening the created file");
+        uint readOnlyHandle = PopQuad();
+        fixture.DataStack.PushUl(writeAddress);
+        fixture.DataStack.PushUl(3);
+        PushQuad(readOnlyHandle);
+        fixture.Functions[0x0284]();
+        Assert(PopQuad() == 9 && PopQuad() == uint.MaxValue,
+            "writing through a read-only descriptor did not return EBADF");
+        PushQuad(readOnlyHandle);
+        fixture.Functions[0x027E]();
+        Assert(PopQuad() == 0, "close failed for the read-only descriptor");
+
+        stage = "open for write";
+        PushQuad(pathAddress);
+        fixture.Functions[0x027D]();
+        Assert(PopQuad() == 0, "open_for_write returned an error");
+        uint writeOnlyHandle = PopQuad();
+        fixture.DataStack.PushUl(writeAddress);
+        fixture.DataStack.PushUl(3);
+        PushQuad(writeOnlyHandle);
+        fixture.Functions[0x0284]();
+        Assert(PopQuad() == 0 && PopQuad() == 3,
+            "open_for_write descriptor could not write the expected bytes");
+        PushQuad(writeOnlyHandle);
+        fixture.Functions[0x027E]();
+        Assert(PopQuad() == 0, "close failed for the write descriptor");
+
+        stage = "create_new";
+        PushQuad(pathAddress);
+        fixture.Functions[0x027B]();
+        Assert(PopQuad() == 17 && PopQuad() == uint.MaxValue,
+            "create_new did not reject an existing file with EEXIST");
+        fixture.Functions[0x0280]();
+        Assert(PopQuad() == 0, "SEEK_SET constant is incorrect");
+        fixture.Functions[0x0281]();
+        Assert(PopQuad() == 1, "SEEK_CUR constant is incorrect");
+        fixture.Functions[0x0282]();
+        Assert(PopQuad() == 2, "SEEK_END constant is incorrect");
+    }
+    catch (Exception exception)
+    {
+        throw new InvalidOperationException($"File operation test failed during {stage}.", exception);
+    }
+    finally
+    {
+        Directory.Delete(directory, recursive: true);
+    }
+}
+
+static void TestFileMetadataAndDirectories()
+{
+    string directory = Path.Combine(Path.GetTempPath(), $"mind8dispatch-stat-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(directory);
+    string stage = "mode constants";
+    try
+    {
+        DispatchFixture fixture = CreateDispatcher();
+        var shiftJis = System.Text.Encoding.GetEncoding("shift_jis");
+        uint CString(string value) => fixture.McodePointer.AppendBytes([.. shiftJis.GetBytes(value), 0]);
+
+        void PushQuad(uint value)
+        {
+            fixture.DataStack.PushUl(value);
+            fixture.DataStack.PushUl(0);
+        }
+
+        uint PopQuad()
+        {
+            Assert(fixture.DataStack.PopUl() == 0, "filesystem result has a nonzero high word");
+            return fixture.DataStack.PopUl();
+        }
+
+        string filePath = Path.Combine(directory, "source.bin");
+        File.WriteAllBytes(filePath, [65, 66, 67]);
+        uint fileAddress = CString(filePath);
+
+        fixture.Functions[0x0285]();
+        Assert(PopQuad() == 0xF000, "IFMT constant is incorrect");
+        fixture.Functions[0x0286]();
+        Assert(PopQuad() == 0x8000, "IFREG constant is incorrect");
+        fixture.Functions[0x0287]();
+        Assert(PopQuad() == 0x4000, "IFDIR constant is incorrect");
+
+        PushQuad(fileAddress);
+        fixture.Functions[0x0289]();
+        Assert(PopQuad() == 0, "stat returned an error for an existing file");
+        uint fileMode = PopQuad();
+        uint fileSize = PopQuad();
+        uint modifiedTime = PopQuad();
+        _ = PopQuad();
+        Assert((fileMode & 0xF000) == 0x8000 && fileSize == 3 && modifiedTime != 0,
+            "stat returned incorrect file mode, size, or timestamp");
+
+        stage = "fstat";
+        PushQuad(fileAddress);
+        fixture.Functions[0x027C]();
+        Assert(PopQuad() == 0, "open failed before fstat");
+        uint handle = PopQuad();
+        PushQuad(handle);
+        fixture.Functions[0x0288]();
+        Assert(PopQuad() == 0, "fstat returned an error for an open descriptor");
+        Assert((PopQuad() & 0xF000) == 0x8000 && PopQuad() == 3,
+            "fstat returned incorrect file mode or size");
+        _ = PopQuad();
+        _ = PopQuad();
+        PushQuad(handle);
+        fixture.Functions[0x027E]();
+        Assert(PopQuad() == 0, "close failed after fstat");
+
+        stage = "utime";
+        uint newAccessTime = 1_700_000_000;
+        uint newModifyTime = 1_700_000_002;
+        PushQuad(newAccessTime);
+        PushQuad(newModifyTime);
+        PushQuad(fileAddress);
+        fixture.Functions[0x028A]();
+        uint utimeError = PopQuad();
+        Assert(utimeError == 0, $"utime returned errno {utimeError}");
+        PushQuad(fileAddress);
+        fixture.Functions[0x0289]();
+        Assert(PopQuad() == 0, "stat failed after utime");
+        _ = PopQuad();
+        _ = PopQuad();
+        uint updatedModifyTime = PopQuad();
+        _ = PopQuad();
+        Assert(Math.Abs((long)updatedModifyTime - newModifyTime) <= 2,
+            "utime did not update the file modification timestamp");
+
+        stage = "rename";
+        string renamedPath = Path.Combine(directory, "renamed.bin");
+        uint renamedAddress = CString(renamedPath);
+        PushQuad(fileAddress);
+        PushQuad(renamedAddress);
+        fixture.Functions[0x028C]();
+        Assert(PopQuad() == 0 && File.Exists(renamedPath) && !File.Exists(filePath),
+            "rename did not move the file");
+
+        stage = "unlink";
+        uint renamedCString = CString(renamedPath);
+        PushQuad(renamedCString);
+        fixture.Functions[0x028B]();
+        Assert(PopQuad() == 0 && !File.Exists(renamedPath), "unlink did not remove the file");
+        PushQuad(renamedCString);
+        fixture.Functions[0x028B]();
+        Assert(PopQuad() == 2, "unlink of a missing file did not return ENOENT");
+
+        stage = "directory";
+        string subdirectory = Path.Combine(directory, "subdir");
+        uint subdirectoryAddress = CString(subdirectory);
+        PushQuad(subdirectoryAddress);
+        fixture.Functions[0x028D]();
+        Assert(PopQuad() == 0 && Directory.Exists(subdirectory), "mkdir did not create the directory");
+        PushQuad(subdirectoryAddress);
+        fixture.Functions[0x0289]();
+        Assert(PopQuad() == 0, "stat failed for a directory");
+        Assert((PopQuad() & 0xF000) == 0x4000, "stat did not mark a directory with IFDIR");
+        _ = PopQuad();
+        _ = PopQuad();
+        _ = PopQuad();
+        PushQuad(subdirectoryAddress);
+        fixture.Functions[0x028D]();
+        Assert(PopQuad() == 17, "mkdir on an existing directory did not return EEXIST");
+        PushQuad(subdirectoryAddress);
+        fixture.Functions[0x028E]();
+        Assert(PopQuad() == 0 && !Directory.Exists(subdirectory), "rmdir did not remove an empty directory");
+        PushQuad(subdirectoryAddress);
+        fixture.Functions[0x028E]();
+        Assert(PopQuad() == 2, "rmdir of a missing directory did not return ENOENT");
+    }
+    catch (Exception exception)
+    {
+        throw new InvalidOperationException($"Filesystem test failed during {stage}: {exception.Message}", exception);
+    }
+    finally
+    {
+        Directory.Delete(directory, recursive: true);
+    }
+}
+
+static void TestProcessSpawn()
+{
+    DispatchFixture fixture = CreateDispatcher();
+    var shiftJis = System.Text.Encoding.GetEncoding("shift_jis");
+    uint CString(string value) => fixture.McodePointer.AppendBytes([.. shiftJis.GetBytes(value), 0]);
+
+    void PushQuad(uint value)
+    {
+        fixture.DataStack.PushUl(value);
+        fixture.DataStack.PushUl(0);
+    }
+
+    uint PopQuad()
+    {
+        Assert(fixture.DataStack.PopUl() == 0, "spawn result has a nonzero high word");
+        return fixture.DataStack.PopUl();
+    }
+
+    void InvokeSpawn(string program, string[] arguments, uint wait, uint usePath, uint overlay)
+    {
+        uint programAddress = CString(program);
+        uint[] argumentAddresses = arguments.Select(CString).Append(0u).ToArray();
+        uint argumentArrayAddress = fixture.McodePointer.AppendBytes(EncodeUInt32s(argumentAddresses));
+        PushQuad(programAddress);
+        PushQuad(argumentArrayAddress);
+        PushQuad(wait);
+        PushQuad(usePath);
+        PushQuad(overlay);
+        fixture.Functions[0x028F]();
+    }
+
+    if (!OperatingSystem.IsWindows())
+    {
+        bool unsupported = false;
+        try { InvokeSpawn("cmd.exe", ["cmd.exe"], 1, 1, 0); }
+        catch (PlatformNotSupportedException) { unsupported = true; }
+        Assert(unsupported, "c_spawn did not report its unsupported platform");
+        return;
+    }
+
+    InvokeSpawn("cmd.exe", ["cmd.exe", "/c", "exit 23"], 1, 1, 0);
+    Assert(PopQuad() == 0, "successful spawn returned an errno");
+    Assert(PopQuad() == 23, "wait-mode spawn returned an incorrect process status");
+
+    InvokeSpawn("mind8dispatch-missing-program.exe", ["missing.exe"], 1, 1, 0);
+    uint error = PopQuad();
+    uint status = PopQuad();
+    Assert(status == 0 && error == 2, "failed spawn did not return a zero status and ENOENT");
+}
+
+static void TestDirectoryEnumeration()
+{
+    string directory = Path.Combine(Path.GetTempPath(), $"mind8dispatch-find-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(directory);
+    try
+    {
+        DispatchFixture fixture = CreateDispatcher();
+        AccessPointer data = AttachDataPointer(fixture, 512);
+        uint stampAddress = 0x80000020;
+        const uint infoBufferAddress = 0x80000080;
+        WriteDataBytes(data, 32, EncodeUInt32s(0, 0, 0, 0xAABB0000, uint.MaxValue, infoBufferAddress));
+        var shiftJis = System.Text.Encoding.GetEncoding("shift_jis");
+        uint CString(string value) => fixture.McodePointer.AppendBytes([.. shiftJis.GetBytes(value), 0]);
+
+        uint PopQuad()
+        {
+            Assert(fixture.DataStack.PopUl() == 0, "directory result has a nonzero high word");
+            return fixture.DataStack.PopUl();
+        }
+
+        void PushQuad(uint value)
+        {
+            fixture.DataStack.PushUl(value);
+            fixture.DataStack.PushUl(0);
+        }
+
+        void Find(uint wildcardAddress, uint count)
+        {
+            fixture.DataStack.PushUl(wildcardAddress);
+            fixture.DataStack.PushUl(count);
+            PushQuad(stampAddress);
+            fixture.Functions[0x0294]();
+        }
+
+        string ReadCString(uint address)
+        {
+            List<byte> bytes = [];
+            for (uint offset = 0; ; offset++)
+            {
+                byte value = data.GetBytes((address & 0x3FFFFFFF) + offset, 1)[0];
+                if (value == 0)
+                    return shiftJis.GetString([.. bytes]);
+                bytes.Add(value);
+            }
+        }
+
+        fixture.Functions[0x0293]();
+        Assert(PopQuad() == 280, "findinfo buffer size differs from the 32-bit C structure");
+        File.WriteAllText(Path.Combine(directory, "alpha.txt"), "alpha");
+        File.WriteAllText(Path.Combine(directory, "bravo.txt"), "bravo");
+        uint wildcardAddress = CString(Path.Combine(directory, "*.txt"));
+        HashSet<string> names = [];
+        for (int index = 0; index < 2; index++)
+        {
+            Find(wildcardAddress, index == 0 ? 1u : 0u);
+            Assert(PopQuad() == 0, "directory enumeration returned an error for a matching file");
+            Assert(fixture.DataStack.PopUl() == 0, "directory entry string count was not zero");
+            uint nameAddress = fixture.DataStack.PopUl();
+            Assert(nameAddress == infoBufferAddress + 20, "directory entry string did not reference the find-data buffer");
+            string name = ReadCString(nameAddress);
+            names.Add(name);
+            uint modeAndMark = ReadDataWord(data, 44);
+            Assert(ReadDataWord(data, 40) == 5 && ReadDataWord(data, 144) == 5
+                && ReadDataWord(data, 136) == ReadDataWord(data, 32)
+                && ReadDataWord(data, 140) == ReadDataWord(data, 36)
+                && (ushort)modeAndMark == (ushort)File.GetAttributes(Path.Combine(directory, name))
+                && (ushort)(modeAndMark >> 16) == 0xAABB,
+                "directory metadata did not preserve file size, attributes, or the mark field");
+        }
+
+        Assert(names.SetEquals(["alpha.txt", "bravo.txt"]), "directory enumeration returned incorrect names");
+        Find(wildcardAddress, 0);
+        Assert(PopQuad() == 2, "directory exhaustion did not return ENOENT");
+
+        PushQuad(stampAddress);
+        fixture.Functions[0x0295]();
+        Assert(ReadDataWord(data, 48) == uint.MaxValue, "closedir did not invalidate the search handle");
+        Find(wildcardAddress, 0);
+        Assert(PopQuad() == 9, "readdir after closedir did not return EBADF");
+    }
+    finally
+    {
+        Directory.Delete(directory, recursive: true);
     }
 }
 

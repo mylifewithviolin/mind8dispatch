@@ -29,6 +29,18 @@ public partial class Dispatcher
         };
     }
 
+    private byte[] ReadNullTerminatedBytes(uint address)
+    {
+        List<byte> bytes = [];
+        for (uint offset = 0; ; offset = checked(offset + 1))
+        {
+            byte value = ReadStringBytes(AddAddress(address, offset), 1)[0];
+            if (value == 0)
+                return [.. bytes];
+            bytes.Add(value);
+        }
+    }
+
     private void WriteMemory(uint address, ReadOnlySpan<byte> bytes)
     {
         AddAddress(address, checked((uint)bytes.Length));

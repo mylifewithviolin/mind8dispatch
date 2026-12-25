@@ -52,6 +52,32 @@ public partial class Dispatcher
         AppendCharacterRight(address, capacity);
     }
 
+    private void UItiMojiTuika()
+    {
+        uint address = AccessAddress;
+        uint capacity = mp.FetchMcodeInt();
+        AppendUnicodeCharacterRight(address, capacity);
+    }
+
+    private void UItiMojiTuikaForJinfo()
+    {
+        (uint address, uint capacity) = ReadJinfo();
+        AppendUnicodeCharacterRight(address, capacity);
+    }
+
+    private void AppendUnicodeCharacterRight(uint address, uint capacity)
+    {
+        dtp.PopUl();
+        ushort character = (ushort)dtp.PopUl();
+        uint length = ReadMemoryWord(address);
+        uint margin = ReadMemoryWord(AddAddress(address, 4));
+        if (margin > capacity || length > capacity - margin || capacity - margin - length < 2)
+            return;
+
+        WriteMemory(AddAddress(address, checked(8 + margin + length)), [(byte)character, (byte)(character >> 8)]);
+        WriteMemoryWord(address, checked(length + 2));
+    }
+
     private void AppendCharacterRight(uint address, uint capacity)
     {
         dtp.PopUl();
@@ -76,6 +102,31 @@ public partial class Dispatcher
     {
         (uint address, _) = ReadJinfo();
         AppendCharacterLeft(address);
+    }
+
+    private void UItiMojiHigaTuika()
+    {
+        mp.FetchMcodeInt();
+        AppendUnicodeCharacterLeft(AccessAddress);
+    }
+
+    private void UItiMojiHigaTuikaForJinfo()
+    {
+        (uint address, _) = ReadJinfo();
+        AppendUnicodeCharacterLeft(address);
+    }
+
+    private void AppendUnicodeCharacterLeft(uint address)
+    {
+        dtp.PopUl();
+        ushort character = (ushort)dtp.PopUl();
+        uint margin = ReadMemoryWord(AddAddress(address, 4));
+        if (margin < 2) return;
+
+        margin -= 2;
+        WriteMemory(AddAddress(address, checked(8 + margin)), [(byte)character, (byte)(character >> 8)]);
+        WriteMemoryWord(address, checked(ReadMemoryWord(address) + 2));
+        WriteMemoryWord(AddAddress(address, 4), margin);
     }
 
     private void AppendCharacterLeft(uint address)
@@ -118,6 +169,38 @@ public partial class Dispatcher
         WriteMemoryWord(address, checked(current + (uint)count));
     }
 
+    private void UTuika()
+    {
+        uint address = AccessAddress;
+        uint capacity = mp.FetchMcodeInt();
+        AppendUnicodeStringRight(address, capacity);
+    }
+
+    private void UTuikaForJinfo()
+    {
+        (uint address, uint capacity) = ReadJinfo();
+        AppendUnicodeStringRight(address, capacity);
+    }
+
+    private void AppendUnicodeStringRight(uint address, uint capacity)
+    {
+        uint length = dtp.PopUl();
+        uint source = dtp.PopUl();
+        byte[] content = ReadStringBytes(source, length);
+        uint current = ReadMemoryWord(address);
+        uint margin = ReadMemoryWord(AddAddress(address, 4));
+        if (length == 0 || margin > capacity || current >= capacity - margin)
+            return;
+
+        uint rightMargin = capacity - margin - current;
+        uint appendLength = length > rightMargin ? rightMargin & ~1u : length;
+        if (appendLength == 0) return;
+
+        WriteMemory(AddAddress(address, checked(8 + margin + current)),
+            content.AsSpan(0, checked((int)appendLength)));
+        WriteMemoryWord(address, checked(current + appendLength));
+    }
+
     private void HigaTuika()
     {
         mp.FetchMcodeInt();
@@ -142,6 +225,35 @@ public partial class Dispatcher
         uint newMargin = margin - (uint)count;
         WriteMemory(AddAddress(address, checked(8 + newMargin)), content.AsSpan(offset, count));
         WriteMemoryWord(address, checked(ReadMemoryWord(address) + (uint)count));
+        WriteMemoryWord(AddAddress(address, 4), newMargin);
+    }
+
+    private void UHigaTuika()
+    {
+        mp.FetchMcodeInt();
+        AppendUnicodeStringLeft(AccessAddress);
+    }
+
+    private void UHigaTuikaForJinfo()
+    {
+        (uint address, _) = ReadJinfo();
+        AppendUnicodeStringLeft(address);
+    }
+
+    private void AppendUnicodeStringLeft(uint address)
+    {
+        uint length = dtp.PopUl();
+        uint source = dtp.PopUl();
+        byte[] content = ReadStringBytes(source, length);
+        uint margin = ReadMemoryWord(AddAddress(address, 4));
+        uint appendLength = length > margin ? margin & ~1u : length;
+        if (appendLength == 0) return;
+
+        uint sourceOffset = length - appendLength;
+        uint newMargin = margin - appendLength;
+        WriteMemory(AddAddress(address, checked(8 + newMargin)),
+            content.AsSpan(checked((int)sourceOffset), checked((int)appendLength)));
+        WriteMemoryWord(address, checked(ReadMemoryWord(address) + appendLength));
         WriteMemoryWord(AddAddress(address, 4), newMargin);
     }
 

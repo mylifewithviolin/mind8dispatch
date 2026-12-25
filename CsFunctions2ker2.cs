@@ -137,6 +137,75 @@ namespace Mind8Kernel
                 dtp.SetUlOffset(AddAddress(dtp.GetUlOffset(1), bytes), 1);
         }
 
+        private static uint AddressDistance(uint start, uint end)
+        {
+            if ((start & RegionMask) != (end & RegionMask))
+                throw new ArgumentException("Svar pointer arithmetic cannot cross memory regions.");
+
+            uint startOffset = start & AddressMask;
+            uint endOffset = end & AddressMask;
+            return endOffset >= startOffset ? endOffset - startOffset : 0;
+        }
+
+        private void DeleteSvarThroughAddress()
+        {
+            _ = dtp.PopUl();
+            uint newAddress = dtp.PopUl();
+            (uint address, uint length) = ReadSvarReference();
+            uint bytes = AddressDistance(address, newAddress);
+            ap.SetUl4Ms(bytes, address);
+        }
+
+        private void PushSvarBytesBeforeAddress()
+        {
+            _ = dtp.PopUl();
+            uint newAddress = dtp.PopUl();
+            (uint address, _) = ReadSvarReference();
+            PushQuadInteger(AddressDistance(address, newAddress));
+        }
+
+        private void DeleteSvarBeforeAddressFromEnd()
+        {
+            uint newLength = dtp.PopUl();
+            uint newAddress = dtp.PopUl();
+            (uint address, uint length) = ReadSvarReference();
+            uint endAddress = AddAddress(newAddress, newLength);
+            uint originalEndAddress = AddAddress(address, length);
+            uint bytes = AddressDistance(endAddress, originalEndAddress);
+            ap.SetUl4Ms(bytes, endAddress);
+        }
+
+        private void PushSvarBytesBeforeAddressFromEnd()
+        {
+            uint newLength = dtp.PopUl();
+            uint newAddress = dtp.PopUl();
+            (uint address, uint length) = ReadSvarReference();
+            uint endAddress = AddAddress(newAddress, newLength);
+            uint originalEndAddress = AddAddress(address, length);
+            PushQuadInteger(AddressDistance(endAddress, originalEndAddress));
+        }
+
+        private void PushSvarBytesFromAddressToEnd()
+        {
+            _ = dtp.PopUl();
+            uint newAddress = dtp.PopUl();
+            (uint address, uint length) = ReadSvarReference();
+            uint originalEndAddress = AddAddress(address, length);
+            PushQuadInteger(AddressDistance(newAddress, originalEndAddress));
+        }
+
+        private void PushQuadInteger(uint value)
+        {
+            dtp.PushUl(value);
+            dtp.PushUl(0);
+        }
+
+        private (uint address, uint length) ReadSvarReference()
+        {
+            ulong info = ap.GetUll();
+            return ((uint)(info >> 32), (uint)info);
+        }
+
         private void DeleteJvar(bool fromRight, bool byCharacter) =>
             DeleteStringRecord(AccessAddress, fromRight, byCharacter);
 
@@ -180,6 +249,465 @@ namespace Mind8Kernel
             }
 
             ap.SetUl4Ms(length - (uint)width, fromRight ? address : AddAddress(address, (uint)width));
+        }
+
+        private void UItiMojiSakujyoForJvar() => DeleteUnicodeRecord(AccessAddress, fromRight: false);
+        private void UItiMojiSakujyo() => DeleteUnicodeSvar(fromRight: false);
+
+        private void UItiMojiSakujyoForJinfo()
+        {
+            (uint address, _) = ReadJinfo();
+            DeleteUnicodeRecord(address, fromRight: false);
+        }
+
+        private void UItiMojiMigiSakujyoForJvar() => DeleteUnicodeRecord(AccessAddress, fromRight: true);
+        private void UItiMojiMigiSakujyo() => DeleteUnicodeSvar(fromRight: true);
+
+        private void UItiMojiMigiSakujyoForJinfo()
+        {
+            (uint address, _) = ReadJinfo();
+            DeleteUnicodeRecord(address, fromRight: true);
+        }
+
+        private void DeleteUnicodeRecord(uint address, bool fromRight)
+        {
+            uint length = ReadMemoryWord(address);
+            if (length < 2) return;
+
+            WriteMemoryWord(address, length - 2);
+            if (!fromRight)
+            {
+                uint marginAddress = AddAddress(address, 4);
+                WriteMemoryWord(marginAddress, checked(ReadMemoryWord(marginAddress) + 2));
+            }
+        }
+
+        private void DeleteUnicodeSvar(bool fromRight)
+        {
+            ulong info = ap.GetUll();
+            uint length = (uint)info;
+            if (length < 2) return;
+
+            uint address = (uint)(info >> 32);
+            ap.SetUl4Ms(length - 2, fromRight ? address : AddAddress(address, 2));
+        }
+
+        private void UItiMojiKiridasiForJvar() => CutUnicodeRecord(AccessAddress, fromRight: false);
+        private void UItiMojiKiridasi() => CutUnicodeSvar(fromRight: false);
+
+        private void UItiMojiKiridasiForJinfo()
+        {
+            (uint address, _) = ReadJinfo();
+            CutUnicodeRecord(address, fromRight: false);
+        }
+
+        private void UItiMojiMigiKiridasiForJvar() => CutUnicodeRecord(AccessAddress, fromRight: true);
+        private void UItiMojiMigiKiridasi() => CutUnicodeSvar(fromRight: true);
+
+        private void UItiMojiMigiKiridasiForJinfo()
+        {
+            (uint address, _) = ReadJinfo();
+            CutUnicodeRecord(address, fromRight: true);
+        }
+
+        private void CutUnicodeRecord(uint address, bool fromRight)
+        {
+            uint length = ReadMemoryWord(address);
+            if (length < 2)
+            {
+                PushQuadInteger(0);
+                return;
+            }
+
+            uint margin = ReadMemoryWord(AddAddress(address, 4));
+            uint stringAddress = AddAddress(address, checked(8 + margin));
+            uint characterAddress = fromRight
+                ? AddAddress(stringAddress, length - 2)
+                : stringAddress;
+            PushQuadInteger(ReadUnicodeCharacter(characterAddress));
+            DeleteUnicodeRecord(address, fromRight);
+        }
+
+        private void CutUnicodeSvar(bool fromRight)
+        {
+            ulong info = ap.GetUll();
+            uint length = (uint)info;
+            if (length < 2)
+            {
+                PushQuadInteger(0);
+                return;
+            }
+
+            uint address = (uint)(info >> 32);
+            uint characterAddress = fromRight
+                ? AddAddress(address, length - 2)
+                : address;
+            PushQuadInteger(ReadUnicodeCharacter(characterAddress));
+            DeleteUnicodeSvar(fromRight);
+        }
+
+        private uint ReadUnicodeCharacter(uint address)
+        {
+            byte[] bytes = ReadStringBytes(address, 2);
+            return (uint)(bytes[0] | bytes[1] << 8);
+        }
+
+        private void UKiridasiForJvar() => CutUnicodeCharacterRangeJvar(fromRight: false);
+        private void UKiridasi() => CutUnicodeCharacterRangeSvar(fromRight: false);
+
+        private void UKiridasiForJinfo() => CutUnicodeCharacterRangeJinfo(fromRight: false);
+        private void UMigiKiridasiForJvar() => CutUnicodeCharacterRangeJvar(fromRight: true);
+        private void UMigiKiridasi() => CutUnicodeCharacterRangeSvar(fromRight: true);
+        private void UMigiKiridasiForJinfo() => CutUnicodeCharacterRangeJinfo(fromRight: true);
+
+        private void CutUnicodeCharacterRangeJvar(bool fromRight)
+        {
+            uint address = AccessAddress;
+            uint requested = PopRequestedByteCount();
+            CutUnicodeCharacterRangeRecord(address, fromRight, requested);
+        }
+
+        private void CutUnicodeCharacterRangeJinfo(bool fromRight)
+        {
+            (uint address, _) = ReadJinfo();
+            uint requested = PopRequestedByteCount();
+            CutUnicodeCharacterRangeRecord(address, fromRight, requested);
+        }
+
+        private void CutUnicodeCharacterRangeSvar(bool fromRight)
+        {
+            ulong info = ap.GetUll();
+            uint requested = PopRequestedByteCount();
+            uint length = (uint)info;
+            uint address = (uint)(info >> 32);
+            uint bytes = CountUnicodeBytes(length, requested);
+            uint resultAddress = fromRight ? AddAddress(address, length - bytes) : address;
+            dtp.PushUl(resultAddress);
+            dtp.PushUl(bytes);
+            ap.SetUl4Ms(length - bytes, fromRight ? address : AddAddress(address, bytes));
+        }
+
+        private void CutUnicodeCharacterRangeRecord(uint address, bool fromRight, uint requested)
+        {
+            uint length = ReadMemoryWord(address);
+            uint margin = ReadMemoryWord(AddAddress(address, 4));
+            uint stringAddress = AddAddress(address, checked(8 + margin));
+            uint bytes = CountUnicodeBytes(length, requested);
+            uint resultAddress = fromRight ? AddAddress(stringAddress, length - bytes) : stringAddress;
+            dtp.PushUl(resultAddress);
+            dtp.PushUl(bytes);
+
+            WriteMemoryWord(address, length - bytes);
+            if (!fromRight)
+                WriteMemoryWord(AddAddress(address, 4), checked(margin + bytes));
+        }
+
+        private static uint CountUnicodeBytes(uint length, uint requested) =>
+            (uint)Math.Min((ulong)length, (ulong)requested * 2);
+
+        private void UBundanForJvar() => SplitUnicodePositionJvar();
+        private void UBundan() => SplitUnicodePositionSvar();
+
+        private void UBundanForJinfo()
+        {
+            (uint address, _) = ReadJinfo();
+            uint requestedPosition = PopRequestedByteCount();
+            SplitUnicodePositionRecord(address, requestedPosition);
+        }
+
+        private void SplitUnicodePositionJvar()
+        {
+            uint address = AccessAddress;
+            uint requestedPosition = PopRequestedByteCount();
+            SplitUnicodePositionRecord(address, requestedPosition);
+        }
+
+        private void SplitUnicodePositionSvar()
+        {
+            ulong info = ap.GetUll();
+            uint requestedPosition = PopRequestedByteCount();
+            uint length = (uint)info;
+            uint address = (uint)(info >> 32);
+            (uint prefixBytes, uint removedBytes) = GetUnicodeSplitCounts(length, requestedPosition);
+            dtp.PushUl(address);
+            dtp.PushUl(prefixBytes);
+            ap.SetUl4Ms(length - removedBytes, AddAddress(address, removedBytes));
+        }
+
+        private void SplitUnicodePositionRecord(uint address, uint requestedPosition)
+        {
+            uint length = ReadMemoryWord(address);
+            uint margin = ReadMemoryWord(AddAddress(address, 4));
+            uint stringAddress = AddAddress(address, checked(8 + margin));
+            (uint prefixBytes, uint removedBytes) = GetUnicodeSplitCounts(length, requestedPosition);
+            dtp.PushUl(stringAddress);
+            dtp.PushUl(prefixBytes);
+
+            WriteMemoryWord(address, length - removedBytes);
+            WriteMemoryWord(AddAddress(address, 4), checked(margin + removedBytes));
+        }
+
+        private static (uint prefixBytes, uint removedBytes) GetUnicodeSplitCounts(
+            uint length, uint requestedPosition)
+        {
+            if (requestedPosition == 0 || length < 2)
+                return (0, 0);
+
+            uint prefixBytes = requestedPosition == 1
+                ? 0
+                : CountUnicodeBytes(length, requestedPosition - 1);
+            uint remainingLength = length - prefixBytes;
+            uint removedBytes = prefixBytes + (remainingLength >= 2 ? 2u : 0u);
+            return (prefixBytes, removedBytes);
+        }
+
+        private void USakujyoForJvar() => DeleteUnicodeCharacterRangeJvar(fromRight: false);
+        private void USakujyo() => DeleteUnicodeCharacterRangeSvar(fromRight: false);
+        private void USakujyoForJinfo() => DeleteUnicodeCharacterRangeJinfo(fromRight: false);
+        private void UMigiSakujyoForJvar() => DeleteUnicodeCharacterRangeJvar(fromRight: true);
+        private void UMigiSakujyo() => DeleteUnicodeCharacterRangeSvar(fromRight: true);
+        private void UMigiSakujyoForJinfo() => DeleteUnicodeCharacterRangeJinfo(fromRight: true);
+
+        private void DeleteUnicodeCharacterRangeJvar(bool fromRight)
+        {
+            uint address = AccessAddress;
+            uint requested = PopRequestedByteCount();
+            DeleteUnicodeCharacterRangeRecord(address, fromRight, requested);
+        }
+
+        private void DeleteUnicodeCharacterRangeJinfo(bool fromRight)
+        {
+            (uint address, _) = ReadJinfo();
+            uint requested = PopRequestedByteCount();
+            DeleteUnicodeCharacterRangeRecord(address, fromRight, requested);
+        }
+
+        private void DeleteUnicodeCharacterRangeSvar(bool fromRight)
+        {
+            ulong info = ap.GetUll();
+            uint requested = PopRequestedByteCount();
+            uint length = (uint)info;
+            uint address = (uint)(info >> 32);
+            uint bytes = CountUnicodeBytes(length, requested);
+            ap.SetUl4Ms(length - bytes, fromRight ? address : AddAddress(address, bytes));
+        }
+
+        private void DeleteUnicodeCharacterRangeRecord(uint address, bool fromRight, uint requested)
+        {
+            uint length = ReadMemoryWord(address);
+            uint bytes = CountUnicodeBytes(length, requested);
+            WriteMemoryWord(address, length - bytes);
+            if (!fromRight)
+            {
+                uint marginAddress = AddAddress(address, 4);
+                WriteMemoryWord(marginAddress, checked(ReadMemoryWord(marginAddress) + bytes));
+            }
+        }
+
+        private void UMojisu() => CountUnicodeStringCharacters();
+        private void USatanMoji() => PushUnicodeStringCharacter(fromRight: false);
+        private void UUtanMoji() => PushUnicodeStringCharacter(fromRight: true);
+        private void USiteiItiNoMoji() => PushUnicodeStringCharacterAt(fromRight: false);
+        private void UMigiSiteiItiNoMoji() => PushUnicodeStringCharacterAt(fromRight: true);
+        private void UToridasi() => ExtractUnicodeCharacterRange(fromRight: false);
+        private void UMigiToridasi() => ExtractUnicodeCharacterRange(fromRight: true);
+        private void UItiMojiKensaku() => SearchUnicodeCharacter();
+        private void UKensaku() => SearchUnicodeString();
+        private void USItiMojiSakujyo() => DeleteUnicodeSvar(fromRight: false);
+        private void USItiMojiMigiSakujyo() => DeleteUnicodeSvar(fromRight: true);
+        private void USItiMojiKiridasi() => CutUnicodeSvar(fromRight: false);
+        private void USItiMojiMigiKiridasi() => CutUnicodeSvar(fromRight: true);
+        private void USKiridasi() => CutUnicodeCharacterRangeSvar(fromRight: false);
+        private void USMigiKiridasi() => CutUnicodeCharacterRangeSvar(fromRight: true);
+        private void USBundan() => SplitUnicodePositionSvar();
+        private void USSakujyo() => DeleteUnicodeCharacterRangeSvar(fromRight: false);
+        private void USMigiSakujyo() => DeleteUnicodeCharacterRangeSvar(fromRight: true);
+        private void USSatanMoji() => PushUnicodeSvarCharacter(fromRight: false);
+        private void USUtanMoji() => PushUnicodeSvarCharacter(fromRight: true);
+        private void USSiteiItiNoMoji() => PushUnicodeSvarCharacterAt(fromRight: false);
+        private void USMigiSiteiItiNoMoji() => PushUnicodeSvarCharacterAt(fromRight: true);
+        private void USToridasi() => GetUnicodeCharacterRangeSvar(fromRight: false);
+        private void USMigiToridasi() => GetUnicodeCharacterRangeSvar(fromRight: true);
+        private void USItiMojiKensaku() => SearchUnicodeSvarCharacter();
+        private void USKensaku() => SearchUnicodeSvarString();
+
+        private void CountUnicodeStringCharacters()
+        {
+            uint length = dtp.PopUl();
+            _ = dtp.PopUl();
+            PushQuadInteger(length >> 1);
+        }
+
+        private void PushUnicodeStringCharacter(bool fromRight)
+        {
+            uint length = dtp.PopUl();
+            uint address = dtp.PopUl();
+            uint value = length < 2
+                ? 0
+                : ReadUnicodeCharacter(fromRight ? AddAddress(address, length - 2) : address);
+            PushQuadInteger(value);
+        }
+
+        private void PushUnicodeStringCharacterAt(bool fromRight)
+        {
+            uint position = PopRequestedByteCount();
+            uint length = dtp.PopUl();
+            uint address = dtp.PopUl();
+            if (position == 0 || length < 2)
+            {
+                PushQuadInteger(0);
+                return;
+            }
+
+            uint skippedBytes = CountUnicodeBytes(length, position - 1);
+            uint remainingLength = length - skippedBytes;
+            if (remainingLength < 2)
+            {
+                PushQuadInteger(0);
+                return;
+            }
+
+            uint characterOffset = fromRight
+                ? length - skippedBytes - 2
+                : skippedBytes;
+            PushQuadInteger(ReadUnicodeCharacter(AddAddress(address, characterOffset)));
+        }
+
+        private void ExtractUnicodeCharacterRange(bool fromRight)
+        {
+            uint requested = PopRequestedByteCount();
+            uint length = dtp.PopUl();
+            uint address = dtp.PopUl();
+            uint bytes = CountUnicodeBytes(length, requested);
+            uint resultAddress = fromRight ? AddAddress(address, length - bytes) : address;
+            dtp.PushUl(resultAddress);
+            dtp.PushUl(bytes);
+        }
+
+        private void SearchUnicodeCharacter()
+        {
+            dtp.PopUl();
+            ushort target = (ushort)dtp.PopUl();
+            uint length = dtp.PopUl();
+            uint address = dtp.PopUl();
+            PushQuadInteger(FindUnicodeCharacter(address, length, target));
+        }
+
+        private uint FindUnicodeCharacter(uint address, uint length, ushort target)
+        {
+            uint characterCount = length >> 1;
+            uint position = 1;
+            for (uint index = 0; index < characterCount; index++, position++)
+            {
+                if (ReadUnicodeCharacter(AddAddress(address, index * 2)) == target)
+                    break;
+            }
+
+            if (position > characterCount)
+                position = 0;
+            return position;
+        }
+
+        private void SearchUnicodeString()
+        {
+            uint keyLength = dtp.PopUl();
+            uint keyAddress = dtp.PopUl();
+            uint orgLength = dtp.PopUl();
+            uint orgAddress = dtp.PopUl();
+            PushQuadInteger(FindUnicodeString(orgAddress, orgLength, keyAddress, keyLength));
+        }
+
+        private uint FindUnicodeString(uint orgAddress, uint orgLength, uint keyAddress, uint keyLength)
+        {
+            uint orgCharacters = orgLength >> 1;
+            uint keyCharacters = keyLength >> 1;
+            if (orgCharacters == 0 || keyCharacters == 0 || keyCharacters > orgCharacters)
+                return 0;
+
+            for (uint index = 0; index <= orgCharacters - keyCharacters; index++)
+            {
+                bool matches = true;
+                for (uint keyIndex = 0; keyIndex < keyCharacters; keyIndex++)
+                {
+                    if (ReadUnicodeCharacter(AddAddress(orgAddress, (index + keyIndex) * 2))
+                        != ReadUnicodeCharacter(AddAddress(keyAddress, keyIndex * 2)))
+                    {
+                        matches = false;
+                        break;
+                    }
+                }
+
+                if (!matches)
+                    continue;
+
+                uint consumed = checked((index + keyCharacters) * 2);
+                searchRemainAddress = AddAddress(orgAddress, consumed);
+                searchRemainLength = orgLength - consumed;
+                return index + 1;
+            }
+
+            return 0;
+        }
+
+        private void PushUnicodeSvarCharacter(bool fromRight)
+        {
+            ulong info = ap.GetUll();
+            uint length = (uint)info;
+            uint value = length < 2
+                ? 0
+                : ReadUnicodeCharacter(AddAddress((uint)(info >> 32), fromRight ? length - 2 : 0));
+            PushQuadInteger(value);
+        }
+
+        private void PushUnicodeSvarCharacterAt(bool fromRight)
+        {
+            uint position = PopRequestedByteCount();
+            ulong info = ap.GetUll();
+            uint length = (uint)info;
+            if (position == 0 || length < 2)
+            {
+                PushQuadInteger(0);
+                return;
+            }
+
+            uint skippedBytes = CountUnicodeBytes(length, position - 1);
+            uint remainingLength = length - skippedBytes;
+            if (remainingLength < 2)
+            {
+                PushQuadInteger(0);
+                return;
+            }
+
+            uint characterOffset = fromRight ? length - skippedBytes - 2 : skippedBytes;
+            PushQuadInteger(ReadUnicodeCharacter(AddAddress((uint)(info >> 32), characterOffset)));
+        }
+
+        private void GetUnicodeCharacterRangeSvar(bool fromRight)
+        {
+            uint requested = PopRequestedByteCount();
+            ulong info = ap.GetUll();
+            uint length = (uint)info;
+            uint address = (uint)(info >> 32);
+            uint bytes = CountUnicodeBytes(length, requested);
+            dtp.PushUl(fromRight ? AddAddress(address, length - bytes) : address);
+            dtp.PushUl(bytes);
+        }
+
+        private void SearchUnicodeSvarCharacter()
+        {
+            dtp.PopUl();
+            ushort target = (ushort)dtp.PopUl();
+            ulong info = ap.GetUll();
+            PushQuadInteger(FindUnicodeCharacter((uint)(info >> 32), (uint)info, target));
+        }
+
+        private void SearchUnicodeSvarString()
+        {
+            uint keyLength = dtp.PopUl();
+            uint keyAddress = dtp.PopUl();
+            ulong orgInfo = ap.GetUll();
+            PushQuadInteger(FindUnicodeString(
+                (uint)(orgInfo >> 32), (uint)orgInfo, keyAddress, keyLength));
         }
 
         private void ItiBaitoKiridasiForJvar() => CutJvar(fromRight: false, byCharacter: false);
@@ -264,6 +792,10 @@ namespace Mind8Kernel
         private void BaitoRetuMigiKiridasiForJvar() => CutByteRangeJvar(fromRight: true);
         private void BaitoRetuMigiKiridasi() => CutByteRangeSvar(fromRight: true);
         private void BaitoRetuMigiKiridasiForJinfo() => CutByteRangeJinfo(fromRight: true);
+        private void BaitoRetuWoEru() => GetByteRangeSvar(fromRight: false);
+        private void BaitoRetuMigiWoEru() => GetByteRangeSvar(fromRight: true);
+        private void BaitoRetuToridasi() => ExtractStackByteRange(fromRight: false);
+        private void BaitoRetuMigiToridasi() => ExtractStackByteRange(fromRight: true);
         private void BaitoRetuSakujyoForJvar() => DeleteByteRangeJvar(fromRight: false);
         private void BaitoRetuSakujyo() => DeleteByteRangeSvar(fromRight: false);
         private void BaitoRetuSakujyoForJinfo() => DeleteByteRangeJinfo(fromRight: false);
@@ -275,6 +807,17 @@ namespace Mind8Kernel
         {
             dtp.PopUl();
             return dtp.PopUl();
+        }
+
+        private void ExtractStackByteRange(bool fromRight)
+        {
+            uint requested = PopRequestedByteCount();
+            uint length = dtp.PopUl();
+            uint address = dtp.PopUl();
+            uint bytes = Math.Min(length, requested);
+            uint resultAddress = fromRight ? AddAddress(address, length - bytes) : address;
+            dtp.PushUl(resultAddress);
+            dtp.PushUl(bytes);
         }
 
         private void CutByteRangeJvar(bool fromRight)
@@ -302,6 +845,18 @@ namespace Mind8Kernel
             dtp.PushUl(resultAddress);
             dtp.PushUl(bytes);
             ap.SetUl4Ms(length - bytes, fromRight ? address : AddAddress(address, bytes));
+        }
+
+        private void GetByteRangeSvar(bool fromRight)
+        {
+            uint requested = PopRequestedByteCount();
+            ulong info = ap.GetUll();
+            uint length = (uint)info;
+            uint address = (uint)(info >> 32);
+            uint bytes = Math.Min(length, requested);
+            uint resultAddress = fromRight ? AddAddress(address, length - bytes) : address;
+            dtp.PushUl(resultAddress);
+            dtp.PushUl(bytes);
         }
 
         private void CutByteRangeRecord(uint address, bool fromRight, uint requested)
@@ -379,6 +934,7 @@ namespace Mind8Kernel
         private void TangoKiridasiForJvar() => ExtractWordJvar();
         private void TangoKiridasi() => ExtractWordSvar();
         private void TangoKiridasiForJinfo() => ExtractWordJinfo();
+        private void MindTangoKiridasi() => ExtractMindWordSvar();
         private void Mojisu() => CountStringCharacters();
         private void SatanBaito() => PushStringCharacter(fromRight: false, byCharacter: false);
         private void SatanMoji() => PushStringCharacter(fromRight: false, byCharacter: true);
@@ -387,6 +943,11 @@ namespace Mind8Kernel
         private void MigiSiteiItiNoMoji() => PushCharacterAt(fromRight: true);
         private void ItiMojiKensaku() => SearchCharacter();
         private void Kensaku() => SearchStringByCharacter();
+        private void SakujyoMojiretuWoEru() => DeleteSvarThroughAddress();
+        private void SakujyoBaitoSuWoEru() => PushSvarBytesBeforeAddress();
+        private void MigiSakujyoMojiretuWoEru() => DeleteSvarBeforeAddressFromEnd();
+        private void MigiSakujyoBaitoSuWoEru() => PushSvarBytesBeforeAddressFromEnd();
+        private void SatanItiDeMigiSakujyoBaitoSuWoEru() => PushSvarBytesFromAddressToEnd();
         private void ZanKensakumojiretu()
         {
             dtp.PushUl(searchRemainAddress);
@@ -760,6 +1321,57 @@ namespace Mind8Kernel
             uint leadingWhitespace = CountWhitespaceBytes(content, fromRight: false);
             uint wordBytes = CountWordBytes(content, checked((int)leadingWhitespace));
             return (leadingWhitespace, wordBytes);
+        }
+
+        private static bool IsMindSeparator(ushort character) =>
+            character > byte.MaxValue
+                ? character is 0x8169 or 0x816A or 0x816D or 0x816E or 0x8142
+                : character is 0x28 or 0x29 or 0x5B or 0x5D or 0xA1;
+
+        private static uint CountMindWordBytes(byte[] content, int position)
+        {
+            int start = position;
+            while (position < content.Length)
+            {
+                int width = CharacterWidthAt(content, position);
+                ushort character = (ushort)(width == 2
+                    ? content[position] << 8 | content[position + 1]
+                    : content[position]);
+                if (IsMindSeparator(character)
+                    || (width == 2 ? IsWhitespaceKanji(character) : IsWhitespaceAscii((byte)character)))
+                    break;
+                position += width;
+            }
+            return (uint)(position - start);
+        }
+
+        private void ExtractMindWordSvar()
+        {
+            ulong info = ap.GetUll();
+            uint length = (uint)info;
+            uint address = (uint)(info >> 32);
+            byte[] content = ReadStringBytes(address, length);
+            uint leadingWhitespace = CountWhitespaceBytes(content, fromRight: false);
+            int start = checked((int)leadingWhitespace);
+            uint wordBytes = 0;
+            bool preserveSeparator = false;
+            if (start < content.Length)
+            {
+                int width = CharacterWidthAt(content, start);
+                ushort firstCharacter = (ushort)(width == 2
+                    ? content[start] << 8 | content[start + 1]
+                    : content[start]);
+                preserveSeparator = IsMindSeparator(firstCharacter);
+                wordBytes = preserveSeparator
+                    ? (uint)width
+                    : CountMindWordBytes(content, start);
+            }
+
+            uint removedBytes = preserveSeparator ? leadingWhitespace : leadingWhitespace + wordBytes;
+            uint resultAddress = AddAddress(address, leadingWhitespace);
+            dtp.PushUl(resultAddress);
+            dtp.PushUl(wordBytes);
+            ap.SetUl4Ms(length - removedBytes, AddAddress(address, removedBytes));
         }
 
         private void ExtractWordJvar()

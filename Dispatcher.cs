@@ -99,8 +99,14 @@ namespace Mind8Kernel
             SetupCsFunctions(ref csFuncs);
             SetupArguments(arguments);
             /* ディスパッチャ開始 */
-            return Dispatch(mcodeInfo, csFuncs);
-
+            try
+            {
+                return Dispatch(mcodeInfo, csFuncs);
+            }
+            finally
+            {
+                DisposeOpenFiles();
+            }
         }
 
         /// <summary>ディスパッチャ</summary>

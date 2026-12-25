@@ -49,6 +49,43 @@ namespace Mind8Kernel
             dtp.PushUl(length);
         }
 
+        private void ZzUCtoS()
+        {
+            uint address = AddAddress(DataStackAddressBit | checked(dtp.GetCurrentStackPointer() * 4), 4);
+            dtp.PushUl(address);
+            dtp.PushUl(2);
+        }
+
+        private void USentoKetasuSeigen() => LimitUnicodeStringLength(fromHead: true);
+        private void UMatubiKetasuSeigen() => LimitUnicodeStringLength(fromHead: false);
+
+        private void UMojiretuJittaiWoIre()
+        {
+            uint capacity = dtp.PopUl();
+            uint address = dtp.PopUl();
+            uint length = dtp.PopUl();
+            uint source = dtp.PopUl();
+            byte[] content = ReadStringBytes(source, length);
+            uint storedLength = length > capacity ? capacity & ~1u : length;
+
+            WriteMemory(AddAddress(address, 8), content.AsSpan(0, checked((int)storedLength)));
+            WriteMemoryWord(address, storedLength);
+            WriteMemoryWord(AddAddress(address, 4), 0);
+        }
+
+        private void LimitUnicodeStringLength(bool fromHead)
+        {
+            uint limit = PopIntegerOfQuad();
+            ulong info = ap.GetUll();
+            uint length = (uint)info;
+            uint address = (uint)(info >> 32);
+            uint retainedLength = length > limit ? limit & ~1u : length;
+            uint deleted = length - retainedLength;
+
+            ap.SetUl4Ms(retainedLength, fromHead ? AddAddress(address, deleted) : address);
+            PushQuadBoolean(deleted != 0);
+        }
+
         private static int FitStringLength(byte[] bytes, uint capacity)
         {
             int length = bytes.Length;
