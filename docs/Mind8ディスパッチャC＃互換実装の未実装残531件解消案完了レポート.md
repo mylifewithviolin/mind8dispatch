@@ -1778,3 +1778,57 @@ Windows定数、registry lookup、浮動小数点剰余、正規表末尾の予�
 ### 次の作業
 
 `0x02A4`〜`0x02B5`のWinsock初期化、socket handle、FD_SET/select、送受信を正規`dosdep.c`の32-bit `fd_set`とネットワークbyte orderに合わせて実装する。以後はDLL/API、extended file I/Oと同期・process handle群へ進む。
+
+## 区切り4-55: Winsock・ソケット通信
+
+状態: **実装・限定的な期待値テスト完了**
+
+- `0x02A4`〜`0x02B5`の18命令について、Winsock初期化、IPv4名前解決、TCP/UDP、受理、送受信、shutdown、32-bit `fd_set`、selectを実装した。64-bit .NET環境ではsocketを32-bit仮想handleで管理し、dispatcher終了時に解放する。
+- `Socket.Select`の戻り値と名前空間のコンパイルエラーを修正し、`FD_ZERO`は正規マクロ同様countのみ変更する。
+- Windows上でTCP loopback、UDP送受信と送信元、fd_set、select、shutdown、closeを確認した。非WindowsではWinsock初期化が非対応を明示する。
+- 制約: 仮想socket handleはネイティブAPIに直接渡せない。selectの有限タイムアウトは.NET APIのマイクロ秒int範囲に制限され、すべての失敗分岐や非同期接続の互換性は未検証。
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 41 |
+| 実装済未検証 | 160 |
+| 実装済検証済 | 542 |
+| 合計 | 743 |
+| C#登録数 | 702 |
+| 正規表に対する未登録数 | 41 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj -p:UseSharedCompilation=false` — **130/130成功**。5 fixtureを含む。
+- 正規C表との登録照合: 743件中702件登録、未登録41件。番号重複・名称不一致なし。
+
+### 次の作業
+
+DLL/APIとextended file I/O、process・同期handleの相互運用を正規C版と照合しながら進める。
+
+## 区切り4-56: Windowsエラー文字列
+
+状態: **実装・個別期待値テスト完了**
+
+- `0x02C5 c_getErrorStringEx`は正規C版と同じ`FormatMessageA`でシステムエラー文字列を取得し、終端NULを含む仮想heap上のASCIZ文字列として返す。取得失敗時はNULLを返す。
+- `0x02C6 c_freeErrorStringEx`は返却文字列の仮想heapを解放する。非Windowsでは両命令とも非対応を明示する。
+- Windows上で既知エラーの非空ASCIZ、解放後の無効化、未知番号のNULL、NULL解放を確認した。
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 39 |
+| 実装済未検証 | 160 |
+| 実装済検証済 | 544 |
+| 合計 | 743 |
+| C#登録数 | 704 |
+| 正規表に対する未登録数 | 39 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj -p:UseSharedCompilation=false` — **131/131成功**。5 fixtureを含む。
+- 正規C表との登録照合: 743件中704件登録、未登録39件。番号重複・名称不一致なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+残るDLL/API、extended file I/O、process・同期handleを、相互運用と所有権を含めて実装する。

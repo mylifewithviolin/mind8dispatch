@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
 using Microsoft.Win32;
 using Mind8Kernel;
@@ -93,8 +95,10 @@ var tests = new (string Name, Action Run)[]
     ("standard input reads raw bytes into the requested memory range", TestStandardInput),
     ("current directory operations preserve buffer and errno contracts", TestCurrentDirectoryFunctions),
     ("strerror and errno constants preserve native error contracts", TestErrnoFunctions),
+    ("Windows error strings preserve ASCIZ allocation and release", TestWindowsErrorStrings),
     ("file create, transfer, seek, reopen, and close preserve descriptor contracts", TestFileOperations),
     ("anonymous pipes and duplicated descriptors preserve shared stream contracts", TestPipesAndDescriptors),
+    ("Windows socket opcodes support loopback TCP, UDP, and fd sets", TestSocketOpcodes),
     ("file metadata, timestamps, and directory operations preserve contracts", TestFileMetadataAndDirectories),
     ("process spawn preserves wait, path-search, and errno contracts", TestProcessSpawn),
     ("process ID and Windows wait opcodes preserve their contracts", TestProcessWait),
@@ -3766,6 +3770,40 @@ static void TestTailOpcodes()
         "reserved C dummy opcodes changed the data stack");
 }
 
+static void TestWindowsErrorStrings()
+{
+    DispatchFixture fixture = CreateDispatcher();
+    void PushQuad(uint value) { fixture.DataStack.PushUl(value); fixture.DataStack.PushUl(0); }
+
+    PushQuad(2);
+    if (!OperatingSystem.IsWindows())
+    {
+        bool unsupported = false;
+        try { fixture.Functions[0x02C5](); }
+        catch (PlatformNotSupportedException) { unsupported = true; }
+        Assert(unsupported, "Windows error string did not report its unsupported platform");
+        return;
+    }
+
+    fixture.Functions[0x02C5]();
+    Assert(fixture.DataStack.PopUl() == 0, "error message string count is not zero");
+    uint address = fixture.DataStack.PopUl();
+    Assert(address != 0, "known Windows error did not produce a message");
+    uint length = 0;
+    while (length < 4096 && fixture.McodePointer.GetUb(address + length, 1)[0] != 0)
+        length++;
+    Assert(length > 0 && length < 4096, "Windows error message is not a nonempty ASCIZ string");
+    PushQuad(address); fixture.Functions[0x02C6]();
+    bool freed = false;
+    try { fixture.McodePointer.GetUb(address, 1); }
+    catch (ArgumentOutOfRangeException) { freed = true; }
+    Assert(freed, "freeErrorStringEx did not release its message");
+    PushQuad(uint.MaxValue); fixture.Functions[0x02C5]();
+    Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 0,
+        "unknown Windows error did not return a null string");
+    PushQuad(0); fixture.Functions[0x02C6]();
+}
+
 static void TestNativeAllocation()
 {
     DispatchFixture fixture = CreateDispatcher();
@@ -4213,6 +4251,128 @@ static void TestPipesAndDescriptors()
     fixture.Functions[0x029E]();
     Assert(PopQuad() == 9 && PopQuad() == 0,
         "dup_fd did not report EBADF for a closed descriptor");
+}
+
+static void TestSocketOpcodes()
+{
+    DispatchFixture fixture = CreateDispatcher();
+    void PushQuad(uint value) { fixture.DataStack.PushUl(value); fixture.DataStack.PushUl(0); }
+    uint PopQuad()
+    {
+        Assert(fixture.DataStack.PopUl() == 0, "socket result has a nonzero high word");
+        return fixture.DataStack.PopUl();
+    }
+
+    if (!OperatingSystem.IsWindows())
+    {
+        bool unsupported = false;
+        try { fixture.Functions[0x02A4](); }
+        catch (PlatformNotSupportedException) { unsupported = true; }
+        Assert(unsupported, "socket startup did not report its unsupported platform");
+        return;
+    }
+
+    fixture.Functions[0x02A4]();
+    Assert(PopQuad() == 1, "WSAStartup failed");
+    var sockets = (Dictionary<uint, Socket>)typeof(Dispatcher)
+        .GetField("sockets", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .GetValue(fixture.Dispatcher)!;
+    try
+    {
+        uint hostname = fixture.McodePointer.AppendBytes([.. System.Text.Encoding.ASCII.GetBytes("localhost"), 0]);
+        PushQuad(hostname);
+        fixture.Functions[0x02A6]();
+        Assert(PopQuad() == 0 && (PopQuad() >> 24) == 127, "hostname lookup failed");
+
+        uint Open(uint address, uint port, uint queue)
+        {
+            PushQuad(address); PushQuad(port); PushQuad(queue); PushQuad(0);
+            fixture.Functions[0x02A7]();
+            Assert(PopQuad() == 0, "socket creation failed");
+            uint handle = PopQuad();
+            sockets[handle].ReceiveTimeout = 3000;
+            sockets[handle].SendTimeout = 3000;
+            return handle;
+        }
+
+        const uint loopback = 0x7F000001;
+        uint listener = Open(loopback, 0, 4);
+        uint port = (uint)((IPEndPoint)sockets[listener].LocalEndPoint!).Port;
+        uint client = Open(loopback, port, 0);
+        PushQuad(listener);
+        fixture.Functions[0x02A9]();
+        Assert(PopQuad() == 0, "accept_ex failed");
+        uint accepted = PopQuad();
+        Assert(PopQuad() != 0 && PopQuad() == loopback, "accept_ex returned incorrect client address");
+        sockets[accepted].ReceiveTimeout = 3000;
+        sockets[accepted].SendTimeout = 3000;
+
+        uint client2 = Open(loopback, port, 0);
+        PushQuad(listener);
+        fixture.Functions[0x02A8]();
+        Assert(PopQuad() == 0, "accept failed");
+        uint accepted2 = PopQuad();
+
+        fixture.Functions[0x02AC]();
+        Assert(PopQuad() == 260, "fd_set size is incorrect");
+        uint set = fixture.McodePointer.AppendBytes(Enumerable.Repeat((byte)0xA5, 260).ToArray());
+        PushQuad(set); fixture.Functions[0x02AD]();
+        Assert(fixture.McodePointer.GetUb(set, 8).SequenceEqual(new byte[] { 0, 0, 0, 0, 0xA5, 0xA5, 0xA5, 0xA5 }),
+            "FD_ZERO modified bytes beyond the count");
+        PushQuad(accepted); PushQuad(set); fixture.Functions[0x02AE]();
+        PushQuad(accepted); PushQuad(set); fixture.Functions[0x02AE]();
+        PushQuad(accepted); PushQuad(set); fixture.Functions[0x02AF]();
+        Assert(PopQuad() == 1, "FD_ISSET failed");
+        PushQuad(client); PushQuad(set); fixture.Functions[0x02AF]();
+        Assert(PopQuad() == 0, "FD_ISSET reported an absent socket");
+
+        uint message = fixture.McodePointer.AppendBytes([65, 66, 67]);
+        uint received = fixture.McodePointer.AppendBytes(new byte[3]);
+        fixture.DataStack.PushUl(message); fixture.DataStack.PushUl(3); PushQuad(client);
+        fixture.Functions[0x02B3]();
+        Assert(PopQuad() == 0 && PopQuad() == 3, "TCP send failed");
+        PushQuad(0); PushQuad(set); PushQuad(0); PushQuad(0);
+        fixture.DataStack.PushUl(3); fixture.DataStack.PushUl(0);
+        fixture.Functions[0x02B0]();
+        Assert(PopQuad() == 1 && PopQuad() == 1, "select did not report the readable socket");
+        fixture.DataStack.PushUl(received); fixture.DataStack.PushUl(3); PushQuad(accepted);
+        fixture.Functions[0x02B2]();
+        Assert(PopQuad() == 0 && PopQuad() == 3 &&
+            fixture.McodePointer.GetUb(received, 3).SequenceEqual(new byte[] { 65, 66, 67 }),
+            "TCP receive failed");
+        PushQuad(client); fixture.Functions[0x02B1]();
+        Assert(PopQuad() == 0 && PopQuad() == 0, "getsockerror failed");
+
+        uint udpReceiver = Open(loopback, 0, uint.MaxValue);
+        uint udpSender = Open(loopback, 0, uint.MaxValue);
+        uint udpPort = (uint)((IPEndPoint)sockets[udpReceiver].LocalEndPoint!).Port;
+        uint senderPort = (uint)((IPEndPoint)sockets[udpSender].LocalEndPoint!).Port;
+        fixture.DataStack.PushUl(message); fixture.DataStack.PushUl(3);
+        PushQuad(udpSender); PushQuad(loopback); PushQuad(udpPort);
+        fixture.Functions[0x02B5]();
+        Assert(PopQuad() == 3, "UDP sendto failed");
+        fixture.DataStack.PushUl(received); fixture.DataStack.PushUl(3); PushQuad(udpReceiver);
+        fixture.Functions[0x02B4]();
+        Assert(PopQuad() == 3 && PopQuad() == senderPort && PopQuad() == loopback &&
+            fixture.McodePointer.GetUb(received, 3).SequenceEqual(new byte[] { 65, 66, 67 }),
+            "UDP recvfrom returned incorrect data or source");
+
+        PushQuad(client); PushQuad(1); fixture.Functions[0x02AB]();
+        Assert(PopQuad() == 0, "shutdown failed");
+        foreach (uint handle in new[] { listener, client, accepted, client2, accepted2, udpReceiver, udpSender })
+        {
+            PushQuad(handle); fixture.Functions[0x02AA]();
+            Assert(PopQuad() == 0, "closesocket failed");
+        }
+        PushQuad(client); fixture.Functions[0x02AA]();
+        Assert(PopQuad() == uint.MaxValue, "closesocket accepted a closed handle");
+    }
+    finally
+    {
+        foreach (Socket socket in sockets.Values) socket.Dispose();
+        sockets.Clear();
+        fixture.Functions[0x02A5]();
+    }
 }
 
 static void TestFileMetadataAndDirectories()

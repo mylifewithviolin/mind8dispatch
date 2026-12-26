@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32;
@@ -518,6 +519,51 @@ namespace Mind8Kernel
 
         private void CFree()
         {
+            dtp.PopUl();
+            mp.FreeBytes(dtp.PopUl());
+        }
+
+        [DllImport("kernel32.dll", EntryPoint = "FormatMessageA", SetLastError = true)]
+        private static extern uint FormatSystemMessage(uint flags, IntPtr source, uint messageId,
+            uint languageId, out IntPtr buffer, uint size, IntPtr arguments);
+
+        [DllImport("kernel32.dll", EntryPoint = "LocalFree")]
+        private static extern IntPtr FreeSystemMessage(IntPtr memory);
+
+        private void c_getErrorStringEx()
+        {
+            if (!OperatingSystem.IsWindows())
+                throw new PlatformNotSupportedException("Windows system error messages require Windows.");
+
+            dtp.PopUl();
+            uint error = dtp.PopUl();
+            uint length = FormatSystemMessage(0x00001100, IntPtr.Zero, error, 0x0400,
+                out IntPtr nativeMessage, 0, IntPtr.Zero);
+            uint address = 0;
+            if (length != 0)
+            {
+                try
+                {
+                    byte[] message = new byte[checked((int)length + 1)];
+                    Marshal.Copy(nativeMessage, message, 0, (int)length);
+                    address = mp.AllocateBytes((uint)message.Length);
+                    WriteMemory(address, message);
+                }
+                finally
+                {
+                    FreeSystemMessage(nativeMessage);
+                }
+            }
+
+            dtp.PushUl(address);
+            dtp.PushUl(0);
+        }
+
+        private void c_freeErrorStringEx()
+        {
+            if (!OperatingSystem.IsWindows())
+                throw new PlatformNotSupportedException("Windows system error messages require Windows.");
+
             dtp.PopUl();
             mp.FreeBytes(dtp.PopUl());
         }

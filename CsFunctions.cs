@@ -732,6 +732,8 @@ namespace Mind8Kernel
             csFuncs[0x02B3]=c_write_socket;
             csFuncs[0x02B4]=c_recvfrom;
             csFuncs[0x02B5]=c_sendto;
+            csFuncs[0x02C5]=c_getErrorStringEx;
+            csFuncs[0x02C6]=c_freeErrorStringEx;
             csFuncs[0x02D0]=C_CREATE_NEW_CONSOLE;
             csFuncs[0x02D1]=C_DETACHED_PROCESS;
             csFuncs[0x02D2]=C_HIGH_PRIORITY_CLASS;

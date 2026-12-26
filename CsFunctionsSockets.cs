@@ -329,7 +329,7 @@ namespace Mind8Kernel
         private void c_FD_ZERO()
         {
             uint address = PopSocketStringAddress();
-            WriteMemory(address, new byte[FdSetSize]);
+            WriteMemoryWord(address, 0);
         }
 
         private void c_FD_SET()
@@ -431,7 +431,9 @@ namespace Mind8Kernel
                 List<Socket>? readSockets = readEntries?.Select(entry => entry.Socket).ToList();
                 List<Socket>? writeSockets = writeEntries?.Select(entry => entry.Socket).ToList();
                 List<Socket>? exceptionSockets = exceptionEntries?.Select(entry => entry.Socket).ToList();
-                int readyCount = Socket.Select(readSockets, writeSockets, exceptionSockets, (int)timeout);
+                Socket.Select(readSockets, writeSockets, exceptionSockets, (int)timeout);
+                int readyCount = (readSockets?.Count ?? 0) + (writeSockets?.Count ?? 0) +
+                    (exceptionSockets?.Count ?? 0);
 
                 if (readEntries is not null)
                 {

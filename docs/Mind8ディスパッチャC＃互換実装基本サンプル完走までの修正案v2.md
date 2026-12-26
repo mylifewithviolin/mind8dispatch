@@ -88,16 +88,16 @@ dotnet .\bin\Debug\net8.0\mind8dispatch.dll .\tests\fixtures\insertsort.mco
 
 | 分類 | 件数 | 全743件に対する割合 |
 | --- | ---: | ---: |
-| 未実装 | **59** | 7.94% |
+| 未実装 | **39** | 5.25% |
 | 実装済未検証 | **160** | 21.53% |
-| 実装済検証済 | **524** | 70.52% |
+| 実装済検証済 | **544** | 73.22% |
 | 合計 | **743** | 100.00% |
 
-登録状況の別集計: **登録なし59件 + 登録あり684件 = 743件**。
-登録あり684件の内訳: **実装済未検証160件 + 実装済検証済524件**。15件あった登録済み例外スタブはすべて実処理へ置き換えた。
-未実装は **登録なし59件**。登録数だけを実装数として扱わず、実処理の有無で分類する。
+登録状況の別集計: **登録なし39件 + 登録あり704件 = 743件**。
+登録あり704件の内訳: **実装済未検証160件 + 実装済検証済544件**。15件あった登録済み例外スタブはすべて実処理へ置き換えた。
+未実装は **登録なし39件**。登録数だけを実装数として扱わず、実処理の有無で分類する。
 
-検証済み524件は成功した命令単位の期待値照合で重複排除した件数であり、テスト件数129件とは異なる。最新の回帰テストでは129件と5つのfixtureが成功した。
+検証済み544件は成功した命令単位の期待値照合で重複排除した件数であり、テスト件数131件とは異なる。最新の回帰テストでは131件と5つのfixtureが成功した。
 5サンプルの完走だけを理由に、通過命令すべてを検証済みへ昇格させていない。
 割合の表示は小数第2位に丸めている。
 
@@ -105,7 +105,7 @@ dotnet .\bin\Debug\net8.0\mind8dispatch.dll .\tests\fixtures\insertsort.mco
 | --- | ---: | ---: | ---: | ---: |
 | 0x0010〜0x00FF | 0 | 112 | 128 | 240 |
 | 0x0100〜0x01FF | 0 | 18 | 238 | 256 |
-| 0x0200〜0x02F6 | 59 | 30 | 158 | 247 |
+| 0x0200〜0x02F6 | 39 | 30 | 178 | 247 |
 
 ### 3.1 区切り1で実装した既存スタブ15件
 
@@ -938,24 +938,24 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | `0x02A1` | `c_wait` | [C_wait](../CsFunctions3ker.cs) | 実装済検証済 | [process ID/wait test](../tests/Program.cs) |
 | `0x02A2` | `c_STILL_ACTIVE` | [C_STILL_ACTIVE](../CsFunctions3ker.cs#L251) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
 | `0x02A3` | `c_procstatus_2` | — | 未実装 | CreateProcessハンドル対応と合わせて実装予定 |
-| `0x02A4` | `c_WSAStartup` | — | 未実装 | 未登録 |
-| `0x02A5` | `c_WSACleanup` | — | 未実装 | 未登録 |
-| `0x02A6` | `c_gethostbyname` | — | 未実装 | 未登録 |
-| `0x02A7` | `listen_or_connect_plus` | — | 未実装 | 未登録 |
-| `0x02A8` | `c_accept` | — | 未実装 | 未登録 |
-| `0x02A9` | `c_accept_ex` | — | 未実装 | 未登録 |
-| `0x02AA` | `c_closesocket` | — | 未実装 | 未登録 |
-| `0x02AB` | `c_shutdown` | — | 未実装 | 未登録 |
-| `0x02AC` | `c_fd_set_size` | — | 未実装 | 未登録 |
-| `0x02AD` | `c_FD_ZERO` | — | 未実装 | 未登録 |
-| `0x02AE` | `c_FD_SET` | — | 未実装 | 未登録 |
-| `0x02AF` | `c_FD_ISSET` | — | 未実装 | 未登録 |
-| `0x02B0` | `c_select` | — | 未実装 | 未登録 |
-| `0x02B1` | `c_getsockerror` | — | 未実装 | 未登録 |
-| `0x02B2` | `c_read_socket` | — | 未実装 | 未登録 |
-| `0x02B3` | `c_write_socket` | — | 未実装 | 未登録 |
-| `0x02B4` | `c_recvfrom` | — | 未実装 | 未登録 |
-| `0x02B5` | `c_sendto` | — | 未実装 | 未登録 |
+| `0x02A4` | `c_WSAStartup` | [C_WSAStartup](../CsFunctionsSockets.cs) | 実装済検証済 | Windows loopbackテスト |
+| `0x02A5` | `c_WSACleanup` | [C_WSACleanup](../CsFunctionsSockets.cs) | 実装済検証済 | Windows loopbackテスト |
+| `0x02A6` | `c_gethostbyname` | [C_gethostbyname](../CsFunctionsSockets.cs) | 実装済検証済 | localhost |
+| `0x02A7` | `listen_or_connect_plus` | [listen_or_connect_plus](../CsFunctionsSockets.cs) | 実装済検証済 | TCP・UDP loopback |
+| `0x02A8` | `c_accept` | [c_accept](../CsFunctionsSockets.cs) | 実装済検証済 | TCP loopback |
+| `0x02A9` | `c_accept_ex` | [c_accept_ex](../CsFunctionsSockets.cs) | 実装済検証済 | TCP・送信元アドレス |
+| `0x02AA` | `c_closesocket` | [c_closesocket](../CsFunctionsSockets.cs) | 実装済検証済 | close・無効handle |
+| `0x02AB` | `c_shutdown` | [c_shutdown](../CsFunctionsSockets.cs) | 実装済検証済 | TCP送信停止 |
+| `0x02AC` | `c_fd_set_size` | [c_fd_set_size](../CsFunctionsSockets.cs) | 実装済検証済 | 32-bit fd_set |
+| `0x02AD` | `c_FD_ZERO` | [c_FD_ZERO](../CsFunctionsSockets.cs) | 実装済検証済 | countと隣接領域 |
+| `0x02AE` | `c_FD_SET` | [c_FD_SET](../CsFunctionsSockets.cs) | 実装済検証済 | 同一handle重複 |
+| `0x02AF` | `c_FD_ISSET` | [c_FD_ISSET](../CsFunctionsSockets.cs) | 実装済検証済 | 存在・不在 |
+| `0x02B0` | `c_select` | [c_select](../CsFunctionsSockets.cs) | 実装済検証済 | TCP受信可能 |
+| `0x02B1` | `c_getsockerror` | [c_getsockerror](../CsFunctionsSockets.cs) | 実装済検証済 | 接続済みsocket |
+| `0x02B2` | `c_read_socket` | [c_read_socket](../CsFunctionsSockets.cs) | 実装済検証済 | TCP受信 |
+| `0x02B3` | `c_write_socket` | [c_write_socket](../CsFunctionsSockets.cs) | 実装済検証済 | TCP送信 |
+| `0x02B4` | `c_recvfrom` | [c_recvfrom](../CsFunctionsSockets.cs) | 実装済検証済 | UDP・送信元アドレス |
+| `0x02B5` | `c_sendto` | [c_sendto](../CsFunctionsSockets.cs) | 実装済検証済 | UDP送信 |
 | `0x02B6` | `c_load_module` | — | 未実装 | 未登録 |
 | `0x02B7` | `c_load_module_only` | — | 未実装 | 未登録 |
 | `0x02B8` | `c_get_funcaddr_only` | — | 未実装 | 未登録 |
@@ -971,8 +971,8 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | `0x02C2` | `c_API8` | — | 未実装 | 未登録 |
 | `0x02C3` | `c_API9` | — | 未実装 | 未登録 |
 | `0x02C4` | `c_isCRTyped` | — | 未実装 | 未登録 |
-| `0x02C5` | `c_getErrorStringEx` | — | 未実装 | 未登録 |
-| `0x02C6` | `c_freeErrorStringEx` | — | 未実装 | 未登録 |
+| `0x02C5` | `c_getErrorStringEx` | [c_getErrorStringEx](../CsFunctions3ker.cs) | 実装済検証済 | Windowsメッセージ・未存在番号 |
+| `0x02C6` | `c_freeErrorStringEx` | [c_freeErrorStringEx](../CsFunctions3ker.cs) | 実装済検証済 | ASCIZ解放・NULL |
 | `0x02C7` | `c_readFileEx` | — | 未実装 | 未登録 |
 | `0x02C8` | `c_readFixedSizeEx` | — | 未実装 | 未登録 |
 | `0x02C9` | `c_readBlockEx` | — | 未実装 | 未登録 |
