@@ -17,7 +17,7 @@ namespace Mind8Kernel
 
             //#define  DROP_R             RstackPointer++
             rtp.PopUl();
-            mp.ResetMcodeIndex((ushort)rtp.PopUl());
+            mp.ResetMcodeIndex(rtp.PopUl());
         }
         private void Jikkou(){       /* ;WORD 実行 */
                 /* Mコード=0x0011 */
@@ -29,11 +29,10 @@ namespace Mind8Kernel
             // *(rp+1) = 0x0010;               /* 後片付け処理のＭコードを記入 */
             //           /*↑'zzEndExecute'のMコード */
             rtp.PushUl(mp.GetMcodeIndex());
-            ushort rp=(ushort)rtp.GetCurrentStackPointer();
-            mp.ResetMcodeIndex(rp);
             dtp.PopUl();
-            rtp.PushUl(dtp.PopUl());
-            rtp.PushUl(0x0010);
+            rtp.PushUl((dtp.PopUl() & 0xFFFF) | 0x00100000);
+            mp.ExecutionReturnStack = rtp;
+            mp.ResetMcodeIndex(ReturnStackAddressBit | checked(rtp.GetCurrentStackPointer() * 4));
         }
         private void Musyori(){      /* ;WORD 無処理 */
                 /* Mコード=0x0012 */
@@ -344,7 +343,7 @@ namespace Mind8Kernel
         private void ZzPointNull(){
                 /* Mコード=0x0030 */
             //AccessPointer.w = NULL;
-            ap.SetUs(0);
+            ap.PointNull();
         }
         private void ZzPushNull(){   /* ;WORD  $$PUSH_NULL */
                                             /* ;ALIAS $$NULL      */
@@ -700,8 +699,7 @@ namespace Mind8Kernel
             // varAddr = DataBase + FETCH_MCODE_LONG;
             // PUSH_L( *varAddr );
             // PUSH_F( 0 );
-            ap.ResetDataIndex(mp.FetchMcodeInt());
-            dtp.PushUl(ap.GetUb());
+            dtp.PushUl(ap.GetBytes(mp.FetchMcodeInt(), 1)[0]);
             dtp.PushUl(0);      
         }
         private void ZzReadWvar(){
@@ -710,8 +708,7 @@ namespace Mind8Kernel
             // varAddr = (USHORT *)(DataBase + FETCH_MCODE_LONG);
             // PUSH_L( *varAddr );
             // PUSH_F( 0 );
-            ap.ResetDataIndex(mp.FetchMcodeInt());
-            dtp.PushUl(ap.GetUs());
+            dtp.PushUl(BinaryPrimitives.ReadUInt16LittleEndian(ap.GetBytes(mp.FetchMcodeInt(), 2)));
             dtp.PushUl(0);       
         }
         private void ZzReadDvar(){
@@ -720,8 +717,7 @@ namespace Mind8Kernel
             // varAddr = (LONG *)(DataBase + FETCH_MCODE_LONG);
             // PUSH_L( *varAddr );
             // PUSH_F( 0 );
-            ap.ResetDataIndex(mp.FetchMcodeInt());
-            dtp.PushUl(ap.GetUl());
+            dtp.PushUl(BinaryPrimitives.ReadUInt32LittleEndian(ap.GetBytes(mp.FetchMcodeInt(), 4)));
             dtp.PushUl(0);
         }
         private void ZzReadLvar(){
@@ -730,8 +726,7 @@ namespace Mind8Kernel
             // varAddr = (LONG *)(DataBase + FETCH_MCODE_LONG);
             // PUSH_L( varAddr[0] );                   /* push low  double */
             // PUSH_L( varAddr[1] );                   /* push high double */
-            ap.ResetDataIndex(mp.FetchMcodeInt());
-            ulong value = ap.GetUll();
+            ulong value = BinaryPrimitives.ReadUInt64LittleEndian(ap.GetBytes(mp.FetchMcodeInt(), 8));
             dtp.PushUl((uint)value);
             dtp.PushUl((uint)(value >> 32));
         }
@@ -741,8 +736,7 @@ namespace Mind8Kernel
             // varAddr = (LONG *)(DataBase + FETCH_MCODE_LONG);
             // PUSH_L( varAddr[1] );                   /* push high double */
             // PUSH_L( varAddr[0] );                   /* push low  double */
-            ap.ResetDataIndex(mp.FetchMcodeInt());
-            ulong value = ap.GetUll();
+            ulong value = BinaryPrimitives.ReadUInt64LittleEndian(ap.GetBytes(mp.FetchMcodeInt(), 8));
             dtp.PushUl((uint)(value >> 32));
             dtp.PushUl((uint)value);
         }
@@ -938,9 +932,9 @@ namespace Mind8Kernel
             // #define  POP_L                (*DstackPointer++)
             // #define  POP_F                POP_L
             // #define  POP_B_OF_Q           (DROP_F,(UCHAR)POP_L)
-            ap.ResetDataIndex(mp.FetchMcodeInt());
-            dtp.PopUl();//≒DROP Dataスタックから取り出して捨てる
-            ap.SetUb((byte)dtp.PopUl());
+            uint offset = mp.FetchMcodeInt();
+            dtp.PopUl();
+            ap.WriteDataBytes(offset, new byte[] { (byte)dtp.PopUl() });
         }
         private void ZzWriteWvar(){
                 /* Mコード=0x0064 */
@@ -953,9 +947,9 @@ namespace Mind8Kernel
             // #define  POP_L                (*DstackPointer++)
             // #define  POP_F                POP_L
             // #define  POP_W_OF_Q           (DROP_F,(USHORT)POP_L)
-            ap.ResetDataIndex(mp.FetchMcodeInt());
-            dtp.PopUl();//≒DROP Dataスタックから取り出して捨てる
-            ap.SetUs((ushort)dtp.PopUl());
+            uint offset = mp.FetchMcodeInt();
+            dtp.PopUl();
+            ap.WriteDataBytes(offset, BitConverter.GetBytes((ushort)dtp.PopUl()));
         }
         private void ZzWriteDvar(){   /* ;WORD $$WRITE_DVAR */
                 /* Mコード=0x0065 */
@@ -964,9 +958,9 @@ namespace Mind8Kernel
             // *varAddr = POP_L_OF_Q;
 
             // #define  POP_L_OF_Q           (DROP_F,POP_L)
-            ap.ResetDataIndex(mp.FetchMcodeInt());
-            dtp.PopUl();//≒DROP Dataスタックから取り出して捨てる
-            ap.SetUl(dtp.PopUl());       
+            uint offset = mp.FetchMcodeInt();
+            dtp.PopUl();
+            ap.WriteDataBytes(offset, BitConverter.GetBytes(dtp.PopUl()));
         }
         private void ZzWriteLvar(){
                 /* Mコード=0x0066 */
@@ -976,9 +970,9 @@ namespace Mind8Kernel
             //varAddr[0] = POP_L;
 
             //#define  POP_L                (*DstackPointer++)
-            ap.ResetDataIndex(mp.FetchMcodeInt());
-            uint var0=dtp.PopUl();//varAddr[0]用をデータスタックよりPOPしておく
-            ap.SetUl4Ms(dtp.PopUl(),var0);
+            uint offset = mp.FetchMcodeInt();
+            uint high = dtp.PopUl();
+            ap.WriteDataBytes(offset, BitConverter.GetBytes(dtp.PopUl() | ((ulong)high << 32)));
         }
         private void ZzWriteQvar(){
                 /* Mコード=0x0067 */
@@ -988,8 +982,9 @@ namespace Mind8Kernel
             //varAddr[1] = POP_L;
             
             //#define  POP_L                (*DstackPointer++)
-            ap.ResetDataIndex(mp.FetchMcodeInt());
-            ap.SetUl4Ms(dtp.PopUl(),dtp.PopUl());
+            uint offset = mp.FetchMcodeInt();
+            uint low = dtp.PopUl();
+            ap.WriteDataBytes(offset, BitConverter.GetBytes(low | ((ulong)dtp.PopUl() << 32)));
         }
         private void ZzWriteSvar(){
                 /* Mコード=0x0068 */
@@ -1221,19 +1216,19 @@ namespace Mind8Kernel
         private void c_test_push_quad(){	    /* ;WORD c_test_push_quad */
                 /* Mコード=0x0083 */
             ulong value = (ulong)dtp.PopUl() << 32 | dtp.PopUl();
-            Console.WriteLine("pop qval completed");
-            Console.WriteLine($"qval(hex)={value:x16}");
-            Console.WriteLine("push qval back");
+            Console.WriteLine("pop qvalした");
+            Console.WriteLine($"qval(16進表記)={value:x16}");
+            Console.WriteLine("push qvalして再度戻す");
             dtp.PushUl((uint)value & 0xFFFF);
             dtp.PushUl((uint)(value >> 32));
         }
         private void c_test_push_float(){    /* ;WORD c_test_push_float */
                 /* Mコード=0x0084 */
             double value = PopFloat();
-            Console.WriteLine("pop fval completed");
-            Console.WriteLine($"fval(decimal)={value.ToString("F5", CultureInfo.InvariantCulture)}");
-            Console.WriteLine($"fval(bits)={unchecked((ulong)BitConverter.DoubleToInt64Bits(value)):x16}");
-            Console.WriteLine("push fval back");
+            Console.WriteLine("pop fvalした");
+            Console.WriteLine($"fval(小数表記)={value.ToString("F5", CultureInfo.InvariantCulture)}");
+            Console.WriteLine($"fval(16進表記)={unchecked((ulong)BitConverter.DoubleToInt64Bits(value)):x16}");
+            Console.WriteLine("push fvalして再度戻す");
             PushFloat(value);
         }
         /*--------------------- 変数を増加  -----------------------------*/

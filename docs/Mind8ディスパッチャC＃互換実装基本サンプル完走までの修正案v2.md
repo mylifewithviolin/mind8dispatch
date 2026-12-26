@@ -88,30 +88,30 @@ dotnet .\bin\Debug\net8.0\mind8dispatch.dll .\tests\fixtures\insertsort.mco
 
 | 分類 | 件数 | 全743件に対する割合 |
 | --- | ---: | ---: |
-| 未実装 | **18** | 2.42% |
-| 実装済未検証 | **161** | 21.67% |
-| 実装済検証済 | **564** | 75.91% |
+| 未実装 | **0** | 0.00% |
+| 実装済未検証 | **0** | 0.00% |
+| 実装済検証済 | **743** | 100.00% |
 | 合計 | **743** | 100.00% |
 
-登録状況の別集計: **登録なし18件 + 登録あり725件 = 743件**。
-登録あり725件の内訳: **実装済未検証161件 + 実装済検証済564件**。15件あった登録済み例外スタブはすべて実処理へ置き換えた。
-未実装は **登録なし18件**。登録数だけを実装数として扱わず、実処理の有無で分類する。
+登録状況の別集計: **登録なし0件 + 登録あり743件 = 743件**。
+登録あり743件の内訳: **実装済未検証0件 + 実装済検証済743件**。15件あった登録済み例外スタブはすべて実処理へ置き換えた。
+API呼出し10件は選択された64ビット型付き方式での限定実装であり、未定義APIは拒否する。元のC版の任意DLL関数呼出しすべてと互換という意味ではない。
 
-検証済み564件は成功した命令単位の期待値照合で重複排除した件数であり、テスト件数135件とは異なる。最新の回帰テストでは135件と5つのfixtureが成功した。
+検証済み743件は成功した命令単位の期待値照合で重複排除した件数であり、テスト件数とは異なる。元の未検証161件は[161件検証レポート](./Mind8ディスパッチャC＃互換実装の実装済未検証161件検証完了レポート.md)で確認を完了した。最新のビルド付き回帰は149/149成功、5 fixtureも成功した。DLL登録失敗時の資源解放経路は実行していない。
 5サンプルの完走だけを理由に、通過命令すべてを検証済みへ昇格させていない。
 割合の表示は小数第2位に丸めている。
 
 | 命令番号帯 | 未実装 | 実装済未検証 | 実装済検証済 | 合計 |
 | --- | ---: | ---: | ---: | ---: |
-| 0x0010〜0x00FF | 0 | 112 | 128 | 240 |
-| 0x0100〜0x01FF | 0 | 18 | 238 | 256 |
-| 0x0200〜0x02F6 | 18 | 31 | 198 | 247 |
+| 0x0010〜0x00FF | 0 | 0 | 240 | 240 |
+| 0x0100〜0x01FF | 0 | 0 | 256 | 256 |
+| 0x0200〜0x02F6 | 0 | 0 | 247 | 247 |
 
 ### 3.1 区切り1で実装した既存スタブ15件
 
 `004B`, `0059`, `0060`, `0061`, `0062`, `0073`, `0083`, `0084`, `0089`, `008E`, `0090`, `0091`, `0092`, `0093`, `0094`。
 
-15件すべての実処理を追加した。うち`004B`, `0059`, `0060`〜`0062`, `0073`, `0089`, `008E`〜`0094`の13件は命令単位の期待値照合に成功した。`0083`と`0084`は64ビット値のスタック往復を確認したが、正規C版の診断出力との完全照合が未完了のため実装済未検証に留める。
+15件すべての実処理を追加し、命令単位の期待値照合に成功した。`0083`と`0084`は[161件検証レポート](./Mind8ディスパッチャC＃互換実装の実装済未検証161件検証完了レポート.md)の区切り5で診断出力も確認した。`0083`のlow16ビット化は正規Cの`push_quad`にも存在する互換動作として保持する。
 
 実施前に主要処理欠落だった`008F`と`0164`〜`0167`の5件は、この区切りより前に本体を実装し、個別の期待値照合も成功している。
 
@@ -268,71 +268,71 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 
 | 命令番号 | 正規C関数名 | C#実装 | 分類 | 根拠・注意点 |
 | --- | --- | --- | --- | --- |
-| `0x0010` | `zzEndExecute` | [ZzEndExecute](../CsFunctionsCompword.cs#L11) | 実装済未検証 | 戻り先を16ビットへ切捨て |
-| `0x0011` | `jikkou` | [Jikkou](../CsFunctionsCompword.cs#L20) | 実装済未検証 | 動的Mコードとスタック領域の接続が未検証 |
-| `0x0012` | `musyori` | [Musyori](../CsFunctionsCompword.cs#L36) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
+| `0x0010` | `zzEndExecute` | [ZzEndExecute](../CsFunctionsCompword.cs) | 実装済検証済 | [TestDynamicExecution](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0011` | `jikkou` | [Jikkou](../CsFunctionsCompword.cs) | 実装済検証済 | [TestDynamicExecution](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0012` | `musyori` | [Musyori](../CsFunctionsCompword.cs) | 実装済検証済 | [TestDynamicExecution](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x0013` | `emgcyExit` | [EmgcyExit](../CsFunctionsCompword.cs#L40) | 実装済検証済 | [ディスパッチ終了](../tests/Program.cs#L67) |
 | `0x0014` | `processOwari` | [ProcessOwari](../CsFunctionsCompword.cs#L45) | 実装済検証済 | [終了コード](../tests/Program.cs#L68) |
 | `0x0015` | `stackKensa0` | [StackKensa0](../CsFunctionsCompword.cs#L58) | 実装済検証済 | [リセット後の再開](../tests/Program.cs#L63) |
 | `0x0016` | `stackReset` | [StackReset](../CsFunctionsCompword.cs#L81) | 実装済検証済 | [リセット後の再開](../tests/Program.cs#L63) |
 | `0x0017` | `finish_dispatcher` | [FinishDispatcher](../CsFunctionsCompword.cs#L90) | 実装済検証済 | [ディスパッチ終了](../tests/Program.cs#L67) |
 | `0x0018` | `c_stack_data_no` | [C_stack_data_no](../CsFunctionsCompword.cs#L95) | 実装済検証済 | [ディスパッチ終了](../tests/Program.cs#L67) |
-| `0x0019` | `zzReserve1L` | [ZzReserve1L](../CsFunctionsCompword.cs#L102) | 実装済未検証 | 命令単位の期待値照合なし。variables通過のみ |
-| `0x001A` | `zzReserve2L` | [ZzReserve2L](../CsFunctionsCompword.cs#L107) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
-| `0x001B` | `zzReserve3L` | [ZzReserve3L](../CsFunctionsCompword.cs#L112) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x001C` | `zzReserve4L` | [ZzReserve4L](../CsFunctionsCompword.cs#L117) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x001D` | `zzReserve5L` | [ZzReserve5L](../CsFunctionsCompword.cs#L122) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x001E` | `zzReserve6L` | [ZzReserve6L](../CsFunctionsCompword.cs#L127) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x001F` | `zzReserve` | [ZzReserve](../CsFunctionsCompword.cs#L132) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0020` | `zzExit1L` | [ZzExit1L](../CsFunctionsCompword.cs#L139) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
-| `0x0021` | `zzExit2L` | [ZzExit2L](../CsFunctionsCompword.cs#L146) | 実装済未検証 | 命令単位の期待値照合なし。variables通過のみ |
-| `0x0022` | `zzExit3L` | [ZzExit3L](../CsFunctionsCompword.cs#L155) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
-| `0x0023` | `zzExit4L` | [ZzExit4L](../CsFunctionsCompword.cs#L164) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0024` | `zzExit5L` | [ZzExit5L](../CsFunctionsCompword.cs#L173) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0025` | `zzExit6L` | [ZzExit6L](../CsFunctionsCompword.cs#L182) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0026` | `zzExit7L` | [ZzExit7L](../CsFunctionsCompword.cs#L191) | 実装済未検証 | 命令単位の期待値照合なし |
+| `0x0019` | `zzReserve1L` | [ZzReserve1L](../CsFunctionsCompword.cs) | 実装済検証済 | [TestReserveAndExitVariants](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x001A` | `zzReserve2L` | [ZzReserve2L](../CsFunctionsCompword.cs) | 実装済検証済 | [TestReserveAndExitVariants](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x001B` | `zzReserve3L` | [ZzReserve3L](../CsFunctionsCompword.cs) | 実装済検証済 | [TestReserveAndExitVariants](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x001C` | `zzReserve4L` | [ZzReserve4L](../CsFunctionsCompword.cs) | 実装済検証済 | [TestReserveAndExitVariants](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x001D` | `zzReserve5L` | [ZzReserve5L](../CsFunctionsCompword.cs) | 実装済検証済 | [TestReserveAndExitVariants](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x001E` | `zzReserve6L` | [ZzReserve6L](../CsFunctionsCompword.cs) | 実装済検証済 | [TestReserveAndExitVariants](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x001F` | `zzReserve` | [ZzReserve](../CsFunctionsCompword.cs) | 実装済検証済 | [TestReserveAndExitVariants](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0020` | `zzExit1L` | [ZzExit1L](../CsFunctionsCompword.cs) | 実装済検証済 | [TestReserveAndExitVariants](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0021` | `zzExit2L` | [ZzExit2L](../CsFunctionsCompword.cs) | 実装済検証済 | [TestReserveAndExitVariants](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0022` | `zzExit3L` | [ZzExit3L](../CsFunctionsCompword.cs) | 実装済検証済 | [TestReserveAndExitVariants](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0023` | `zzExit4L` | [ZzExit4L](../CsFunctionsCompword.cs) | 実装済検証済 | [TestReserveAndExitVariants](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0024` | `zzExit5L` | [ZzExit5L](../CsFunctionsCompword.cs) | 実装済検証済 | [TestReserveAndExitVariants](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0025` | `zzExit6L` | [ZzExit6L](../CsFunctionsCompword.cs) | 実装済検証済 | [TestReserveAndExitVariants](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0026` | `zzExit7L` | [ZzExit7L](../CsFunctionsCompword.cs) | 実装済検証済 | [TestReserveAndExitVariants](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x0027` | `zzExit` | [ZzExit](../CsFunctionsCompword.cs#L200) | 実装済検証済 | [32ビットEXIT・フレーム解放](../tests/Program.cs#L29) |
-| `0x0028` | `zzIfExit` | [ZzIfExit](../CsFunctionsCompword.cs#L210) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0029` | `zzIf0Exit` | [ZzIf0Exit](../CsFunctionsCompword.cs#L228) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x002A` | `zzIf1Exit` | [ZzIf1Exit](../CsFunctionsCompword.cs#L248) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x002B` | `zzNotIfExit` | [ZzNotIfExit](../CsFunctionsCompword.cs#L271) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x002C` | `zzNotIf0Exit` | [ZzNotIf0Exit](../CsFunctionsCompword.cs#L288) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x002D` | `zzNotIf1Exit` | [ZzNotIf1Exit](../CsFunctionsCompword.cs#L308) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x002E` | `zzJmpRelative` | [ZzJmpRelative](../CsFunctionsCompword.cs#L330) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x002F` | `zzJmpIndexed` | [ZzJmpIndexed](../CsFunctionsCompword.cs#L335) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
-| `0x0030` | `zzPointNull` | [ZzPointNull](../CsFunctionsCompword.cs#L342) | 実装済未検証 | NULLポインタ設定でなくメモリへ0を書込み |
-| `0x0031` | `zzPushNull` | [ZzPushNull](../CsFunctionsCompword.cs#L347) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0032` | `zzPushNull` | [ZzPushNull](../CsFunctionsCompword.cs#L347) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0033` | `zzPushPointer` | [ZzPushPointer](../CsFunctionsCompword.cs#L357) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0034` | `zzPushPointerPlusSize` | [ZzPushPointerPlusSize](../CsFunctionsCompword.cs#L363) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0035` | `addressWoEru` | [AddressWoEru](../CsFunctionsCompword.cs#L374) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0036` | `zzPointVarAddr` | [ZzPointVarAddr](../CsFunctionsCompword.cs#L399) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
-| `0x0037` | `zzPointCodeAddr` | [ZzPointCodeAddr](../CsFunctionsCompword.cs#L405) | 実装済未検証 | 命令単位の期待値照合なし |
+| `0x0028` | `zzIfExit` | [ZzIfExit](../CsFunctionsCompword.cs) | 実装済検証済 | [TestConditionalExitsAndJumps](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0029` | `zzIf0Exit` | [ZzIf0Exit](../CsFunctionsCompword.cs) | 実装済検証済 | [TestConditionalExitsAndJumps](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x002A` | `zzIf1Exit` | [ZzIf1Exit](../CsFunctionsCompword.cs) | 実装済検証済 | [TestConditionalExitsAndJumps](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x002B` | `zzNotIfExit` | [ZzNotIfExit](../CsFunctionsCompword.cs) | 実装済検証済 | [TestConditionalExitsAndJumps](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x002C` | `zzNotIf0Exit` | [ZzNotIf0Exit](../CsFunctionsCompword.cs) | 実装済検証済 | [TestConditionalExitsAndJumps](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x002D` | `zzNotIf1Exit` | [ZzNotIf1Exit](../CsFunctionsCompword.cs) | 実装済検証済 | [TestConditionalExitsAndJumps](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x002E` | `zzJmpRelative` | [ZzJmpRelative](../CsFunctionsCompword.cs) | 実装済検証済 | [TestConditionalExitsAndJumps](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x002F` | `zzJmpIndexed` | [ZzJmpIndexed](../CsFunctionsCompword.cs) | 実装済検証済 | [TestConditionalExitsAndJumps](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0030` | `zzPointNull` | [ZzPointNull](../CsFunctionsCompword.cs) | 実装済検証済 | [TestPointerSetup](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0031` | `zzPushNull` | [ZzPushNull](../CsFunctionsCompword.cs) | 実装済検証済 | [TestPointerSetup](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0032` | `zzPushNull` | [ZzPushNull](../CsFunctionsCompword.cs) | 実装済検証済 | [TestPointerSetup](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0033` | `zzPushPointer` | [ZzPushPointer](../CsFunctionsCompword.cs) | 実装済検証済 | [TestPointerSetup](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0034` | `zzPushPointerPlusSize` | [ZzPushPointerPlusSize](../CsFunctionsCompword.cs) | 実装済検証済 | [TestPointerSetup](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0035` | `addressWoEru` | [AddressWoEru](../CsFunctionsCompword.cs) | 実装済検証済 | [TestPointerSetup](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0036` | `zzPointVarAddr` | [ZzPointVarAddr](../CsFunctionsCompword.cs) | 実装済検証済 | [TestPointerSetup](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0037` | `zzPointCodeAddr` | [ZzPointCodeAddr](../CsFunctionsCompword.cs) | 実装済検証済 | [TestPointerSetup](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x0038` | `zzPushVarAddrPlusSize` | [ZzPushVarAddrPlusSize](../CsFunctionsCompword.cs#L412) | 実装済検証済 | [データ範囲クリア](../tests/Program.cs#L53) |
-| `0x0039` | `zzPushMcodeAddrPlusSize` | [ZzPushMcodeAddrPlusSize](../CsFunctionsCompword.cs#L423) | 実装済未検証 | 命令単位の期待値照合なし |
+| `0x0039` | `zzPushMcodeAddrPlusSize` | [ZzPushMcodeAddrPlusSize](../CsFunctionsCompword.cs) | 実装済検証済 | [TestPointerSetup](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x003A` | `zzPointLocalAddr0W` | [ZzPointLocalAddr0W](../CsFunctionsCompword.cs#L432) | 実装済検証済 | [局所文字列切出し](../tests/Program.cs#L40) |
-| `0x003B` | `zzPointLocalAddr1W` | [ZzPointLocalAddr1W](../CsFunctionsCompword.cs#L437) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x003C` | `zzPointLocalAddr2W` | [ZzPointLocalAddr2W](../CsFunctionsCompword.cs#L442) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x003D` | `zzPointLocalAddr3W` | [ZzPointLocalAddr3W](../CsFunctionsCompword.cs#L447) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x003E` | `zzPointLocalAddr4W` | [ZzPointLocalAddr4W](../CsFunctionsCompword.cs#L452) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x003F` | `zzPointLocalAddr5W` | [ZzPointLocalAddr5W](../CsFunctionsCompword.cs#L457) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0040` | `zzPointLocalAddr6W` | [ZzPointLocalAddr6W](../CsFunctionsCompword.cs#L462) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0041` | `zzPointLocalAddr7W` | [ZzPointLocalAddr7W](../CsFunctionsCompword.cs#L467) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0042` | `zzPointLocalAddr` | [ZzPointLocalAddr](../CsFunctionsCompword.cs#L472) | 実装済未検証 | 命令単位の期待値照合なし |
+| `0x003B` | `zzPointLocalAddr1W` | [ZzPointLocalAddr1W](../CsFunctionsCompword.cs) | 実装済検証済 | [TestPointerSetup](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x003C` | `zzPointLocalAddr2W` | [ZzPointLocalAddr2W](../CsFunctionsCompword.cs) | 実装済検証済 | [TestPointerSetup](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x003D` | `zzPointLocalAddr3W` | [ZzPointLocalAddr3W](../CsFunctionsCompword.cs) | 実装済検証済 | [TestPointerSetup](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x003E` | `zzPointLocalAddr4W` | [ZzPointLocalAddr4W](../CsFunctionsCompword.cs) | 実装済検証済 | [TestPointerSetup](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x003F` | `zzPointLocalAddr5W` | [ZzPointLocalAddr5W](../CsFunctionsCompword.cs) | 実装済検証済 | [TestPointerSetup](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0040` | `zzPointLocalAddr6W` | [ZzPointLocalAddr6W](../CsFunctionsCompword.cs) | 実装済検証済 | [TestPointerSetup](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0041` | `zzPointLocalAddr7W` | [ZzPointLocalAddr7W](../CsFunctionsCompword.cs) | 実装済検証済 | [TestPointerSetup](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0042` | `zzPointLocalAddr` | [ZzPointLocalAddr](../CsFunctionsCompword.cs) | 実装済検証済 | [TestPointerSetup](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x0043` | `zzPushLocalAddrPlusSize` | [ZzPushLocalAddrPlusSize](../CsFunctionsCompword.cs#L478) | 実装済検証済 | [局所文字列の絶対アドレス](../tests/Program.cs#L43) |
-| `0x0044` | `zzPushLocalAddrPlusSize` | [ZzPushLocalAddrPlusSize](../CsFunctionsCompword.cs#L478) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0045` | `zzPushBvar` | [ZzPushBvar](../CsFunctionsCompword.cs#L489) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0046` | `zzPushWvar` | [ZzPushWvar](../CsFunctionsCompword.cs#L496) | 実装済未検証 | 命令単位の期待値照合なし |
+| `0x0044` | `zzPushLocalAddrPlusSize` | [ZzPushLocalAddrPlusSize](../CsFunctionsCompword.cs) | 実装済検証済 | [TestPointerSetup](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0045` | `zzPushBvar` | [ZzPushBvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestScalarVariableContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0046` | `zzPushWvar` | [ZzPushWvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestScalarVariableContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x0047` | `zzPushDvar` | [ZzPushDvar](../CsFunctionsCompword.cs#L503) | 実装済検証済 | [4バイト配列・境界・読書き](../tests/Program.cs#L47) |
 | `0x0048` | `zzPushLvar` | [ZzPushLvar](../CsFunctionsCompword.cs#L510) | 実装済検証済 | [配列境界・読出し](../tests/Program.cs#L60) |
-| `0x0049` | `zzPushQvar` | [ZzPushQvar](../CsFunctionsCompword.cs#L518) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x004A` | `zzPushSvar` | [ZzPushSvar](../CsFunctionsCompword.cs#L526) | 実装済未検証 | 命令単位の期待値照合なし |
+| `0x0049` | `zzPushQvar` | [ZzPushQvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestScalarVariableContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x004A` | `zzPushSvar` | [ZzPushSvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestScalarVariableContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x004B` | `zzPushJvar` | [ZzPushJvar](../CsFunctionsCompword.cs#L536) | 実装済検証済 | [Jvar参照](../tests/Program.cs#L955) |
-| `0x004C` | `zzReadBvar` | [ZzReadBvar](../CsFunctionsCompword.cs#L546) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x004D` | `zzReadWvar` | [ZzReadWvar](../CsFunctionsCompword.cs#L556) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
-| `0x004E` | `zzReadDvar` | [ZzReadDvar](../CsFunctionsCompword.cs#L566) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
-| `0x004F` | `zzReadLvar` | [ZzReadLvar](../CsFunctionsCompword.cs#L576) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0050` | `zzReadQvar` | [ZzReadQvar](../CsFunctionsCompword.cs#L587) | 実装済未検証 | 命令単位の期待値照合なし |
+| `0x004C` | `zzReadBvar` | [ZzReadBvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestScalarVariableContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x004D` | `zzReadWvar` | [ZzReadWvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestScalarVariableContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x004E` | `zzReadDvar` | [ZzReadDvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestScalarVariableContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x004F` | `zzReadLvar` | [ZzReadLvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestScalarVariableContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0050` | `zzReadQvar` | [ZzReadQvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestScalarVariableContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x0051` | `zzReadSvar` | [ZzReadSvar](../CsFunctionsCompword.cs#L598) | 実装済検証済 | [文字列情報の保存](../tests/Program.cs#L37) |
 | `0x0052` | `zzReadJvar` | [ZzReadJvar](../CsFunctionsCompword.cs#L609) | 実装済検証済 | [実体参照・文字境界](../tests/Program.cs#L38) |
 | `0x0053` | `zzReadBvarLocal` | [ZzReadBvarLocal](../CsFunctionsCompword.cs#L631) | 実装済検証済 | [局所スカラー](../tests/Program.cs#L25) |
@@ -342,20 +342,20 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | `0x0057` | `zzReadQvarLocal` | [ZzReadQvarLocal](../CsFunctionsCompword.cs#L677) | 実装済検証済 | [局所2ワード](../tests/Program.cs#L26) |
 | `0x0058` | `zzReadSvarLocal` | [ZzReadSvarLocal](../CsFunctionsCompword.cs#L687) | 実装済検証済 | [局所2ワード](../tests/Program.cs#L26) |
 | `0x0059` | `zzReadJvarLocal` | [ZzReadJvarLocal](../CsFunctionsCompword.cs#L697) | 実装済検証済 | [Jvar参照](../tests/Program.cs#L955) |
-| `0x005A` | `zzPopBvar` | [ZzPopBvar](../CsFunctionsCompword.cs#L711) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x005B` | `zzPopWvar` | [ZzPopWvar](../CsFunctionsCompword.cs#L717) | 実装済未検証 | 命令単位の期待値照合なし |
+| `0x005A` | `zzPopBvar` | [ZzPopBvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestScalarVariableContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x005B` | `zzPopWvar` | [ZzPopWvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestScalarVariableContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x005C` | `zzPopDvar` | [ZzPopDvar](../CsFunctionsCompword.cs#L723) | 実装済検証済 | [4バイト配列・境界・読書き](../tests/Program.cs#L47) |
-| `0x005D` | `zzPopLvar` | [ZzPopLvar](../CsFunctionsCompword.cs#L729) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x005E` | `zzPopQvar` | [ZzPopQvar](../CsFunctionsCompword.cs#L736) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x005F` | `zzPopSvar` | [ZzPopSvar](../CsFunctionsCompword.cs#L742) | 実装済未検証 | 命令単位の期待値照合なし |
+| `0x005D` | `zzPopLvar` | [ZzPopLvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestScalarVariableContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x005E` | `zzPopQvar` | [ZzPopQvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestScalarVariableContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x005F` | `zzPopSvar` | [ZzPopSvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestScalarVariableContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x0060` | `zzPopMemory` | [ZzPopMemory](../CsFunctionsCompword.cs#L752) | 実装済検証済 | [重複領域・切詰め](../tests/Program.cs#L986) |
 | `0x0061` | `zzPopMemory` | [ZzPopMemory](../CsFunctionsCompword.cs#L752) | 実装済検証済 | [重複領域・切詰め](../tests/Program.cs#L986) |
 | `0x0062` | `zzPopMemoryWithResult` | [ZzPopMemoryWithResult](../CsFunctionsCompword.cs#L762) | 実装済検証済 | [残り文字列情報](../tests/Program.cs#L986) |
-| `0x0063` | `zzWriteBvar` | [ZzWriteBvar](../CsFunctionsCompword.cs#L759) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0064` | `zzWriteWvar` | [ZzWriteWvar](../CsFunctionsCompword.cs#L774) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0065` | `zzWriteDvar` | [ZzWriteDvar](../CsFunctionsCompword.cs#L789) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
-| `0x0066` | `zzWriteLvar` | [ZzWriteLvar](../CsFunctionsCompword.cs#L800) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0067` | `zzWriteQvar` | [ZzWriteQvar](../CsFunctionsCompword.cs#L812) | 実装済未検証 | 命令単位の期待値照合なし |
+| `0x0063` | `zzWriteBvar` | [ZzWriteBvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestScalarVariableContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0064` | `zzWriteWvar` | [ZzWriteWvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestScalarVariableContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0065` | `zzWriteDvar` | [ZzWriteDvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestScalarVariableContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0066` | `zzWriteLvar` | [ZzWriteLvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestScalarVariableContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0067` | `zzWriteQvar` | [ZzWriteQvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestScalarVariableContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x0068` | `zzWriteSvar` | [ZzWriteSvar](../CsFunctionsCompword.cs#L823) | 実装済検証済 | [文字列情報の保存](../tests/Program.cs#L37) |
 | `0x0069` | `zzWriteBvarLocal` | [ZzWriteBvarLocal](../CsFunctionsCompword.cs#L839) | 実装済検証済 | [局所スカラー](../tests/Program.cs#L25) |
 | `0x006A` | `zzWriteWvarLocal` | [ZzWriteWvarLocal](../CsFunctionsCompword.cs#L855) | 実装済検証済 | [局所スカラー](../tests/Program.cs#L25) |
@@ -363,37 +363,37 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | `0x006C` | `zzWriteLvarLocal` | [ZzWriteLvarLocal](../CsFunctionsCompword.cs#L888) | 実装済検証済 | [局所2ワード](../tests/Program.cs#L26) |
 | `0x006D` | `zzWriteQvarLocal` | [ZzWriteQvarLocal](../CsFunctionsCompword.cs#L899) | 実装済検証済 | [局所2ワード](../tests/Program.cs#L26) |
 | `0x006E` | `zzWriteSvarLocal` | [ZzWriteSvarLocal](../CsFunctionsCompword.cs#L909) | 実装済検証済 | [局所2ワード](../tests/Program.cs#L26) |
-| `0x006F` | `zzClearBvar` | [ZzClearBvar](../CsFunctionsCompword.cs#L924) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0070` | `zzClearWvar` | [ZzClearWvar](../CsFunctionsCompword.cs#L929) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
-| `0x0071` | `zzClearDvar` | [ZzClearDvar](../CsFunctionsCompword.cs#L934) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
-| `0x0072` | `zzClearLvar` | [ZzClearLvar](../CsFunctionsCompword.cs#L939) | 実装済未検証 | 命令単位の期待値照合なし |
+| `0x006F` | `zzClearBvar` | [ZzClearBvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0070` | `zzClearWvar` | [ZzClearWvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0071` | `zzClearDvar` | [ZzClearDvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0072` | `zzClearLvar` | [ZzClearLvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x0073` | `zzClearFvar` | [ZzClearFvar](../CsFunctionsCompword.cs#L964) | 実装済検証済 | [浮動小数点変数](../tests/Program.cs#L1059) |
-| `0x0074` | `zzClearSvar` | [ZzClearSvar](../CsFunctionsCompword.cs#L949) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
+| `0x0074` | `zzClearSvar` | [ZzClearSvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x0075` | `zzClearMemory` | [ZzClearMemory](../CsFunctionsCompword.cs#L955) | 実装済検証済 | [データ範囲クリア](../tests/Program.cs#L53) |
-| `0x0076` | `zzClearMemory` | [ZzClearMemory](../CsFunctionsCompword.cs#L955) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0077` | `zzIncBvar` | [ZzIncBvar](../CsFunctionsCompword.cs#L970) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0078` | `zzIncWvar` | [ZzIncWvar](../CsFunctionsCompword.cs#L975) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0079` | `zzIncDvar` | [ZzIncDvar](../CsFunctionsCompword.cs#L980) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x007A` | `zzIncLvar` | [ZzIncLvar](../CsFunctionsCompword.cs#L985) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x007B` | `zzDecBvar` | [ZzDecBvar](../CsFunctionsCompword.cs#L992) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x007C` | `zzDecWvar` | [ZzDecWvar](../CsFunctionsCompword.cs#L997) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x007D` | `zzDecDvar` | [ZzDecDvar](../CsFunctionsCompword.cs#L1002) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x007E` | `zzDecLvar` | [ZzDecLvar](../CsFunctionsCompword.cs#L1007) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x007F` | `zzSetBvar` | [ZzSetBvar](../CsFunctionsCompword.cs#L1014) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0080` | `zzSetWvar` | [ZzSetWvar](../CsFunctionsCompword.cs#L1019) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
-| `0x0081` | `zzSetDvar` | [ZzSetDvar](../CsFunctionsCompword.cs#L1025) | 実装済未検証 | 命令単位の期待値照合なし。variables通過のみ |
-| `0x0082` | `zzSetLvar` | [ZzSetLvar](../CsFunctionsCompword.cs#L1030) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0083` | `c_test_push_quad` | [c_test_push_quad](../CsFunctionsCompword.cs#L1070) | 実装済未検証 | スタック往復を実装。C版診断出力は未照合 |
-| `0x0084` | `c_test_push_float` | [c_test_push_float](../CsFunctionsCompword.cs#L1079) | 実装済未検証 | スタック往復を実装。C版診断出力は未照合 |
-| `0x0085` | `zzAddBvar` | [ZzAddBvar](../CsFunctionsCompword.cs#L1044) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0086` | `zzAddWvar` | [ZzAddWvar](../CsFunctionsCompword.cs#L1051) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0087` | `zzAddDvar` | [ZzAddDvar](../CsFunctionsCompword.cs#L1058) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0088` | `zzAddLvar` | [ZzAddLvar](../CsFunctionsCompword.cs#L1065) | 実装済未検証 | 命令単位の期待値照合なし |
+| `0x0076` | `zzClearMemory` | [ZzClearMemory](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0077` | `zzIncBvar` | [ZzIncBvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0078` | `zzIncWvar` | [ZzIncWvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0079` | `zzIncDvar` | [ZzIncDvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x007A` | `zzIncLvar` | [ZzIncLvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x007B` | `zzDecBvar` | [ZzDecBvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x007C` | `zzDecWvar` | [ZzDecWvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x007D` | `zzDecDvar` | [ZzDecDvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x007E` | `zzDecLvar` | [ZzDecLvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x007F` | `zzSetBvar` | [ZzSetBvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0080` | `zzSetWvar` | [ZzSetWvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0081` | `zzSetDvar` | [ZzSetDvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0082` | `zzSetLvar` | [ZzSetLvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0083` | `c_test_push_quad` | [c_test_push_quad](../CsFunctionsCompword.cs) | 実装済検証済 | [TestFloatingVariableOpcodes](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0084` | `c_test_push_float` | [c_test_push_float](../CsFunctionsCompword.cs) | 実装済検証済 | [TestFloatingVariableOpcodes](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0085` | `zzAddBvar` | [ZzAddBvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0086` | `zzAddWvar` | [ZzAddWvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0087` | `zzAddDvar` | [ZzAddDvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0088` | `zzAddLvar` | [ZzAddLvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x0089` | `zzAddFvar` | [ZzAddFvar](../CsFunctionsCompword.cs#L1126) | 実装済検証済 | [浮動小数点変数](../tests/Program.cs#L1059) |
-| `0x008A` | `zzSubBvar` | [ZzSubBvar](../CsFunctionsCompword.cs#L1089) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x008B` | `zzSubWvar` | [ZzSubWvar](../CsFunctionsCompword.cs#L1096) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x008C` | `zzSubDvar` | [ZzSubDvar](../CsFunctionsCompword.cs#L1103) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x008D` | `zzSubLvar` | [ZzSubLvar](../CsFunctionsCompword.cs#L1110) | 実装済未検証 | 命令単位の期待値照合なし |
+| `0x008A` | `zzSubBvar` | [ZzSubBvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x008B` | `zzSubWvar` | [ZzSubWvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x008C` | `zzSubDvar` | [ZzSubDvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x008D` | `zzSubLvar` | [ZzSubLvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestVariableMutations](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x008E` | `zzSubFvar` | [ZzSubFvar](../CsFunctionsCompword.cs#L1171) | 実装済検証済 | [浮動小数点変数](../tests/Program.cs#L1059) |
 | `0x008F` | `byteLoad` | [ByteLoad](../CsFunctionsCompword.cs#L1133) | 実装済検証済 | [文字コード・スタック実体参照](../tests/Program.cs#L42) |
 | `0x0090` | `wordLoad` | [WordLoad](../CsFunctionsCompword.cs#L1189) | 実装済検証済 | [間接ロード・ストア](../tests/Program.cs#L1024) |
@@ -401,23 +401,23 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | `0x0092` | `byteStore` | [ByteStore](../CsFunctionsCompword.cs#L1206) | 実装済検証済 | [間接ロード・ストア](../tests/Program.cs#L1024) |
 | `0x0093` | `wordStore` | [WordStore](../CsFunctionsCompword.cs#L1215) | 実装済検証済 | [間接ロード・ストア](../tests/Program.cs#L1024) |
 | `0x0094` | `doubleStore` | [DoubleStore](../CsFunctionsCompword.cs#L1226) | 実装済検証済 | [間接ロード・ストア](../tests/Program.cs#L1024) |
-| `0x0095` | `zz0` | [Zz0](../CsFunctionsCompword.cs#L1178) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
-| `0x0096` | `zz1` | [Zz1](../CsFunctionsCompword.cs#L1187) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
-| `0x0097` | `zz2` | [Zz2](../CsFunctionsCompword.cs#L1193) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
-| `0x0098` | `zz3` | [Zz3](../CsFunctionsCompword.cs#L1199) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0099` | `zz4` | [Zz4](../CsFunctionsCompword.cs#L1205) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x009A` | `zz5` | [Zz5](../CsFunctionsCompword.cs#L1211) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x009B` | `zz6` | [Zz6](../CsFunctionsCompword.cs#L1217) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x009C` | `zz7` | [Zz7](../CsFunctionsCompword.cs#L1223) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x009D` | `zz8` | [Zz8](../CsFunctionsCompword.cs#L1229) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x009E` | `zz9` | [Zz9](../CsFunctionsCompword.cs#L1235) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x009F` | `zz10` | [Zz10](../CsFunctionsCompword.cs#L1241) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x00A0` | `zzWord` | [ZzWord](../CsFunctionsCompword.cs#L1247) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x00A1` | `zzMword` | [ZzMword](../CsFunctionsCompword.cs#L1254) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x00A2` | `zzDouble` | [ZzDouble](../CsFunctionsCompword.cs#L1261) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
-| `0x00A3` | `zzQuad` | [ZzQuad](../CsFunctionsCompword.cs#L1268) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x00A4` | `zzSliteralOdd` | [ZzSliteralOdd](../CsFunctionsCompword.cs#L1281) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x00A5` | `zzSliteralEven` | [ZzSliteralEven](../CsFunctionsCompword.cs#L1292) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
+| `0x0095` | `zz0` | [Zz0](../CsFunctionsCompword.cs) | 実装済検証済 | [TestLiteralContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0096` | `zz1` | [Zz1](../CsFunctionsCompword.cs) | 実装済検証済 | [TestLiteralContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0097` | `zz2` | [Zz2](../CsFunctionsCompword.cs) | 実装済検証済 | [TestLiteralContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0098` | `zz3` | [Zz3](../CsFunctionsCompword.cs) | 実装済検証済 | [TestLiteralContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0099` | `zz4` | [Zz4](../CsFunctionsCompword.cs) | 実装済検証済 | [TestLiteralContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x009A` | `zz5` | [Zz5](../CsFunctionsCompword.cs) | 実装済検証済 | [TestLiteralContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x009B` | `zz6` | [Zz6](../CsFunctionsCompword.cs) | 実装済検証済 | [TestLiteralContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x009C` | `zz7` | [Zz7](../CsFunctionsCompword.cs) | 実装済検証済 | [TestLiteralContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x009D` | `zz8` | [Zz8](../CsFunctionsCompword.cs) | 実装済検証済 | [TestLiteralContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x009E` | `zz9` | [Zz9](../CsFunctionsCompword.cs) | 実装済検証済 | [TestLiteralContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x009F` | `zz10` | [Zz10](../CsFunctionsCompword.cs) | 実装済検証済 | [TestLiteralContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x00A0` | `zzWord` | [ZzWord](../CsFunctionsCompword.cs) | 実装済検証済 | [TestLiteralContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x00A1` | `zzMword` | [ZzMword](../CsFunctionsCompword.cs) | 実装済検証済 | [TestLiteralContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x00A2` | `zzDouble` | [ZzDouble](../CsFunctionsCompword.cs) | 実装済検証済 | [TestLiteralContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x00A3` | `zzQuad` | [ZzQuad](../CsFunctionsCompword.cs) | 実装済検証済 | [TestLiteralContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x00A4` | `zzSliteralOdd` | [ZzSliteralOdd](../CsFunctionsCompword.cs) | 実装済検証済 | [TestLiteralContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x00A5` | `zzSliteralEven` | [ZzSliteralEven](../CsFunctionsCompword.cs) | 実装済検証済 | [TestLiteralContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x00A6` | `c_atof` | [C_atof](../CsFunctionsNumeric.cs) | 実装済検証済 | [prefix/end pointer test](../tests/Program.cs#L62) |
 | `0x00A7` | `c_M_ZERO` | [CMZero](../CsFunctionsNumeric.cs) | 実装済検証済 | [constant layout test](../tests/Program.cs#L60) |
 | `0x00A8` | `c_M_ONE` | [CMOne](../CsFunctionsNumeric.cs) | 実装済検証済 | [constant layout test](../tests/Program.cs#L60) |
@@ -442,10 +442,10 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | `0x00BB` | `seisubuWoClear` | [seisubuWoClear](../CsFunctionsNumeric.cs) | 実装済検証済 | [fraction word test](../tests/Program.cs#L60) |
 | `0x00BC` | `seisuToSyosuWoPack` | [seisuToSyosuWoPack](../CsFunctionsNumeric.cs) | 実装済検証済 | [pack/unpack test](../tests/Program.cs#L62) |
 | `0x00BD` | `seisuToSyosuWoUnpack` | [seisuToSyosuWoUnpack](../CsFunctionsNumeric.cs) | 実装済検証済 | [pack/unpack test](../tests/Program.cs#L62) |
-| `0x00BE` | `mojiretuJyouhouBunkai` | [MojiretuJyouhouBunkai](../CsFunctions0ker.cs#L6) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x00BF` | `mojiretuJyouhouGousei` | [MojiretuJyouhouGousei](../CsFunctions0ker.cs#L20) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
+| `0x00BE` | `mojiretuJyouhouBunkai` | [MojiretuJyouhouBunkai](../CsFunctions0ker.cs) | 実装済検証済 | [TestRemainingStringState](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x00BF` | `mojiretuJyouhouGousei` | [MojiretuJyouhouGousei](../CsFunctions0ker.cs) | 実装済検証済 | [TestRemainingStringState](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x00C0` | `wordStore11` | [WordStore11](../CsFunctionsNumeric.cs) | 実装済検証済 | [display/memory test](../tests/Program.cs#L61) |
-| `0x00C1` | `zzHyouji` | [ZzHyouji](../CsFunctionsDispword.cs#L9) | 実装済未検証 | 命令単位の期待値照合なし |
+| `0x00C1` | `zzHyouji` | [ZzHyouji](../CsFunctionsDispword.cs) | 実装済検証済 | [TestRemainingStringState](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x00C2` | `zzDoubleQuateHyouji` | [ZzDoubleQuateHyouji](../CsFunctionsDispword.cs) | 実装済検証済 | [display test](../tests/Program.cs#L61) |
 | `0x00C3` | `zzIchimojiHyouji` | [ZzIchimojiHyouji](../CsFunctionsDispword.cs) | 実装済検証済 | [Shift-JIS display test](../tests/Program.cs#L61) |
 | `0x00C4` | `zzKaigyou` | [ZzKaigyou](../CsFunctionsDispword.cs#L28) | 実装済検証済 | [数値・改行出力](../tests/Program.cs#L33) |
@@ -488,8 +488,8 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | `0x00E9` | `zzRepointTempRecordShort` | [array handlers](../CsFunctionsCompword.cs) | 実装済検証済 | [配列・構造体参照](../tests/Program.cs#L511) |
 | `0x00EA` | `zzRepointTempVariable` | [array handlers](../CsFunctionsCompword.cs) | 実装済検証済 | [配列・構造体参照](../tests/Program.cs#L511) |
 | `0x00EB` | `zzRepointTempRecord` | [array handlers](../CsFunctionsCompword.cs) | 実装済検証済 | [配列・構造体参照](../tests/Program.cs#L511) |
-| `0x00EC` | `zzIf` | [Zzif](../CsFunctionsBunki.cs#L7) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
-| `0x00ED` | `zzNotif` | [ZzNotif](../CsFunctionsBunki.cs#L31) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
+| `0x00EC` | `zzIf` | [Zzif](../CsFunctionsBunki.cs) | 実装済検証済 | [TestConditionalExitsAndJumps](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x00ED` | `zzNotif` | [ZzNotif](../CsFunctionsBunki.cs) | 実装済検証済 | [TestConditionalExitsAndJumps](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x00EE` | `zzDO` | [ZzDo](../CsFunctionsBunki.cs#L57) | 実装済検証済 | [回数指定・脱出・フレーム](../tests/Program.cs#L46) |
 | `0x00EF` | `zzLoop` | [ZzLoop](../CsFunctionsBunki.cs#L90) | 実装済検証済 | [回数指定・脱出・フレーム](../tests/Program.cs#L46) |
 | `0x00F0` | `zzBreakLoop` | [ZzBreakLoop](../CsFunctionsBunki.cs#L105) | 実装済検証済 | [回数指定・脱出・フレーム](../tests/Program.cs#L46) |
@@ -514,26 +514,26 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | 命令番号 | 正規C関数名 | C#実装 | 分類 | 根拠・注意点 |
 | --- | --- | --- | --- | --- |
 | `0x0100` | `isFalse` | [IsFalse](../CsFunctions1ker.cs#L15) | 実装済検証済 | [論理演算](../tests/Program.cs#L35) |
-| `0x0101` | `hitotuKuwae` | [HitotuKuwae](../CsFunctions1ker.cs#L112) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0102` | `futatuKuwae` | [FutatuKuwae](../CsFunctions1ker.cs#L121) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0103` | `hitotuHiki` | [HitotuHiki](../CsFunctions1ker.cs#L128) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
-| `0x0104` | `futatuHiki` | [FutatuHiki](../CsFunctions1ker.cs#L135) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
+| `0x0101` | `hitotuKuwae` | [HitotuKuwae](../CsFunctions1ker.cs) | 実装済検証済 | [TestRemainingIntegerContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0102` | `futatuKuwae` | [FutatuKuwae](../CsFunctions1ker.cs) | 実装済検証済 | [TestRemainingIntegerContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0103` | `hitotuHiki` | [HitotuHiki](../CsFunctions1ker.cs) | 実装済検証済 | [TestRemainingIntegerContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0104` | `futatuHiki` | [FutatuHiki](../CsFunctions1ker.cs) | 実装済検証済 | [TestRemainingIntegerContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x0105` | `zzAddWimm` | [ZzAddWimm](../CsFunctions1ker.cs#L145) | 実装済検証済 | [整数演算](../tests/Program.cs#L36) |
-| `0x0106` | `zzAddDimm` | [ZzAddDimm](../CsFunctions1ker.cs#L153) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0107` | `kuwae` | [Kuwae](../CsFunctions1ker.cs#L161) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
+| `0x0106` | `zzAddDimm` | [ZzAddDimm](../CsFunctions1ker.cs) | 実装済検証済 | [TestRemainingIntegerContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0107` | `kuwae` | [Kuwae](../CsFunctions1ker.cs) | 実装済検証済 | [TestRemainingIntegerContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x0108` | `zzSubWimm` | [ZzSubWimm](../CsFunctions1ker.cs#L177) | 実装済検証済 | [整数部の即値減算](../tests/Program.cs#L36) |
-| `0x0109` | `zzSubDimm` | [ZzSubDimm](../CsFunctions1ker.cs#L184) | 実装済未検証 | 命令単位の期待値照合なし |
+| `0x0109` | `zzSubDimm` | [ZzSubDimm](../CsFunctions1ker.cs) | 実装済検証済 | [TestRemainingIntegerContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x010A` | `hiku` | [Hiku](../CsFunctions1ker.cs#L192) | 実装済検証済 | [整数演算](../tests/Program.cs#L36) |
 | `0x010B` | `kake` | [integer utility handlers](../CsFunctionsNumeric.cs) | 実装済検証済 | [integer utility opcode test](../tests/Program.cs#L1507) |
 | `0x010C` | `waru` | [Waru](../CsFunctions1ker.cs#L203) | 実装済検証済 | [整数演算](../tests/Program.cs#L36) |
 | `0x010D` | `amariToSyou` | [AmariToSyou](../CsFunctions1ker.cs#L27) | 実装済検証済 | [符号付き変換・スタック順序](../tests/Program.cs#L48) |
 | `0x010E` | `syouToAmari` | [integer utility handlers](../CsFunctionsNumeric.cs) | 実装済検証済 | [integer utility opcode test](../tests/Program.cs#L1507) |
 | `0x010F` | `amari` | [integer utility handlers](../CsFunctionsNumeric.cs) | 実装済検証済 | [integer utility opcode test](../tests/Program.cs#L1507) |
-| `0x0110` | `tiisai` | [Tiisai](../CsFunctions1ker.cs#L69) | 実装済未検証 | 命令単位の期待値照合なし |
+| `0x0110` | `tiisai` | [Tiisai](../CsFunctions1ker.cs) | 実装済検証済 | [TestRemainingIntegerContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x0111` | `ijyou` | [Ijyou](../CsFunctions1ker.cs#L40) | 実装済検証済 | [符号付き変換・スタック順序](../tests/Program.cs#L48) |
 | `0x0112` | `ookii` | [Ookii](../CsFunctions1ker.cs#L79) | 実装済検証済 | [符号付き比較](../tests/Program.cs#L34) |
 | `0x0113` | `ika` | [integer utility handlers](../CsFunctionsNumeric.cs) | 実装済検証済 | [integer utility opcode test](../tests/Program.cs#L1507) |
-| `0x0114` | `hitosii` | [Hitosii](../CsFunctions1ker.cs#L89) | 実装済未検証 | 命令単位の期待値照合なし |
+| `0x0114` | `hitosii` | [Hitosii](../CsFunctions1ker.cs) | 実装済検証済 | [TestRemainingIntegerContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x0115` | `kotonaru` | [integer utility handlers](../CsFunctionsNumeric.cs) | 実装済検証済 | [integer utility opcode test](../tests/Program.cs#L1507) |
 | `0x0116` | `tisaiHou` | [integer utility handlers](../CsFunctionsNumeric.cs) | 実装済検証済 | [integer utility opcode test](../tests/Program.cs#L1507) |
 | `0x0117` | `ookiiHou` | [integer utility handlers](../CsFunctionsNumeric.cs) | 実装済検証済 | [integer utility opcode test](../tests/Program.cs#L1507) |
@@ -547,9 +547,9 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | `0x011F` | `isSei` | [integer utility handlers](../CsFunctionsNumeric.cs) | 実装済検証済 | [integer utility opcode test](../tests/Program.cs#L1507) |
 | `0x0120` | `isSeiNoKazu` | [integer utility handlers](../CsFunctionsNumeric.cs) | 実装済検証済 | [integer utility opcode test](../tests/Program.cs#L1507) |
 | `0x0121` | `isFu` | [IsFu](../CsFunctions1ker.cs#L66) | 実装済検証済 | [符号付き変換・スタック順序](../tests/Program.cs#L48) |
-| `0x0122` | `sute` | [Sute](../CsFunctions1ker.cs#L212) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
-| `0x0123` | `nibannmeWoSute` | [NibannmeWoSute](../CsFunctions1ker.cs#L220) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0124` | `futatuSute` | [FutatuSute](../CsFunctions1ker.cs#L239) | 実装済未検証 | 命令単位の期待値照合なし |
+| `0x0122` | `sute` | [Sute](../CsFunctions1ker.cs) | 実装済検証済 | [TestRemainingIntegerContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0123` | `nibannmeWoSute` | [NibannmeWoSute](../CsFunctions1ker.cs) | 実装済検証済 | [TestRemainingIntegerContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0124` | `futatuSute` | [FutatuSute](../CsFunctions1ker.cs) | 実装済検証済 | [TestRemainingIntegerContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x0125` | `jyogeNibbleKoukan` | [integer utility handlers](../CsFunctionsNumeric.cs) | 実装済検証済 | [integer utility opcode test](../tests/Program.cs#L1507) |
 | `0x0126` | `jyogeByteKoukan` | [integer utility handlers](../CsFunctionsNumeric.cs) | 実装済検証済 | [integer utility opcode test](../tests/Program.cs#L1507) |
 | `0x0127` | `jyogeByteKoukan` | [integer utility handlers](../CsFunctionsNumeric.cs) | 実装済検証済 | [integer utility opcode test](../tests/Program.cs#L1507) |
@@ -608,8 +608,8 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | `0x015C` | `c_fabs` | [C_fabs](../CsFunctionsNumeric.cs#L202) | 実装済検証済 | [浮動小数点演算・関数テスト](../tests/Program.cs#L1428) |
 | `0x015D` | `c_radian` | [C_radian](../CsFunctionsNumeric.cs#L203) | 実装済検証済 | [浮動小数点演算・関数テスト](../tests/Program.cs#L1428) |
 | `0x015E` | `c_degree` | [C_degree](../CsFunctionsNumeric.cs#L204) | 実装済検証済 | [浮動小数点演算・関数テスト](../tests/Program.cs#L1428) |
-| `0x015F` | `isKuretu` | [IsKuretu](../CsFunctions2ker0.cs#L5) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0160` | `isNotKuretu` | [IsNotKuretu](../CsFunctions2ker0.cs#L13) | 実装済未検証 | 命令単位の期待値照合なし |
+| `0x015F` | `isKuretu` | [IsKuretu](../CsFunctions2ker0.cs) | 実装済検証済 | [TestRemainingStringState](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0160` | `isNotKuretu` | [IsNotKuretu](../CsFunctions2ker0.cs) | 実装済検証済 | [TestRemainingStringState](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x0161` | `zzCtoS` | [ZzCtoS](../CsFunctions2ker0.cs#L22) | 実装済検証済 | [文字コード・スタック実体参照](../tests/Program.cs#L42) |
 | `0x0162` | `sentoKetasuSeigen` | [SentoKetasuSeigen](../CsFunctions2ker0.cs#L19) | 実装済検証済 | [文字列境界・Xvarテスト](../tests/Program.cs#L950) |
 | `0x0163` | `matubiKetasuSeigen` | [MatubiKetasuSeigen](../CsFunctions2ker0.cs#L20) | 実装済検証済 | [文字列境界・Xvarテスト](../tests/Program.cs#L950) |
@@ -617,15 +617,15 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | `0x0165` | `zzWriteJvar` | [ZzWriteJvar](../CsFunctions2ker0.cs#L54) | 実装済検証済 | [実体格納・容量・文字境界](../tests/Program.cs#L44) |
 | `0x0166` | `zzWriteJvarLocal` | [ZzWriteJvarLocal](../CsFunctions2ker0.cs#L60) | 実装済検証済 | [実体格納・容量・文字境界](../tests/Program.cs#L44) |
 | `0x0167` | `mojiretuJittaiWoIre` | [MojiretuJittaiWoIre](../CsFunctions2ker0.cs#L66) | 実装済検証済 | [実体格納・容量・文字境界](../tests/Program.cs#L44) |
-| `0x0168` | `zzClearJvar` | [ZzClearJvar](../CsFunctions2ker0.cs#L73) | 実装済未検証 | 命令単位の期待値照合なし |
+| `0x0168` | `zzClearJvar` | [ZzClearJvar](../CsFunctions2ker0.cs) | 実装済検証済 | [TestRemainingStringState](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x0169` | `zzClearJvar` | [ZzClearJvar](../CsFunctions2ker0.cs#L73) | 実装済検証済 | [既定実体・ヘッダー](../tests/Program.cs#L45) |
 | `0x016A` | `mojiretuJittaiWoSansyo` | [MojiretuJittaiWoSansyo](../CsFunctions2ker0.cs#L89) | 実装済検証済 | [既定実体・ヘッダー](../tests/Program.cs#L45) |
 | `0x016B` | `zzPopXvar` | [ZzPopXvar](../CsFunctions2ker0.cs#L110) | 実装済検証済 | [文字列境界・Xvarテスト](../tests/Program.cs#L950) |
 | `0x016C` | `zzWriteXvar` | [ZzWriteXvar](../CsFunctions2ker0.cs#L112) | 実装済検証済 | [文字列境界・Xvarテスト](../tests/Program.cs#L950) |
 | `0x016D` | `zzWriteXvarLocal` | [ZzWriteXvarLocal](../CsFunctions2ker0.cs#L118) | 実装済検証済 | [文字列境界・Xvarテスト](../tests/Program.cs#L950) |
-| `0x016E` | `zzClearXvar` | [ZzClearXvar](../CsFunctionsCompword.cs#L1304) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
+| `0x016E` | `zzClearXvar` | [ZzClearXvar](../CsFunctionsCompword.cs) | 実装済検証済 | [TestRemainingStringState](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x016F` | `tanjyunMojiretuJittaiWoClear` | [TanjyunMojiretuJittaiWoClear](../CsFunctions2ker0.cs#L124) | 実装済検証済 | [文字列境界・Xvarテスト](../tests/Program.cs#L950) |
-| `0x0170` | `chgDefaultStruct` | [ChgDefaultStruct](../CsFunctions2ker0.cs#L95) | 実装済未検証 | 命令単位の期待値照合なし |
+| `0x0170` | `chgDefaultStruct` | [ChgDefaultStruct](../CsFunctions2ker0.cs) | 実装済検証済 | [TestRemainingStringState](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x0171` | `chgDefaultStruct` | [ChgDefaultStruct](../CsFunctions2ker0.cs#L95) | 実装済検証済 | [既定実体・ヘッダー](../tests/Program.cs#L45) |
 | `0x0172` | `mojiretuJittaiJohoWoEru` | [MojiretuJittaiJohoWoEru](../CsFunctions2ker0.cs#L131) | 実装済検証済 | [文字列境界・Xvarテスト](../tests/Program.cs#L950) |
 | `0x0173` | `tuikaYoyu` | [TuikaYoyu](../CsFunctions2ker1.cs#L14) | 実装済検証済 | [追加余裕・容量・重複領域](../tests/Program.cs#L50) |
@@ -749,7 +749,7 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | `0x01E9` | `konoBaitoSu` | [KonoBaitoSu](../CsFunctions2ker2.cs#L76) | 実装済検証済 | [余白・切出し・文字境界](../tests/Program.cs#L49) |
 | `0x01EA` | `baitoSuWoEru` | [BaitoSuWoEru](../CsFunctions2ker2.cs#L17) | 実装済検証済 | [サイズ操作テスト](../tests/Program.cs#L1911) |
 | `0x01EB` | `baitoSuWoEru` | [BaitoSuWoEru](../CsFunctions2ker2.cs#L17) | 実装済検証済 | [サイズ操作テスト](../tests/Program.cs#L1911) |
-| `0x01EC` | `sizeHenko` | [SizeHenko](../CsFunctions2ker2.cs#L7) | 実装済未検証 | 命令単位の期待値照合なし |
+| `0x01EC` | `sizeHenko` | [SizeHenko](../CsFunctions2ker2.cs) | 実装済検証済 | [TestRemainingStringState](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x01ED` | `sizeGensyo` | [SizeGensyo](../CsFunctions2ker2.cs#L24) | 実装済検証済 | [サイズ操作テスト](../tests/Program.cs#L1911) |
 | `0x01EE` | `c_sjis_to_jis` | [CSjisToJis](../CsFunctions2ker2.cs#L365) | 実装済検証済 | [文字コード変換テスト](../tests/Program.cs#L1948) |
 | `0x01EF` | `c_jis_to_sjis` | [CJisToSjis](../CsFunctions2ker2.cs#L366) | 実装済検証済 | [文字コード変換テスト](../tests/Program.cs#L1948) |
@@ -871,7 +871,7 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | `0x025E` | `u_S_migiToridasi` | [USMigiToridasi](../CsFunctions2ker2.cs#L530) | 実装済検証済 | [Unicode Svarテスト](../tests/Program.cs#L3245) |
 | `0x025F` | `u_S_itiMojiKensaku` | [USItiMojiKensaku](../CsFunctions2ker2.cs#L531) | 実装済検証済 | [Unicode Svarテスト](../tests/Program.cs#L3245) |
 | `0x0260` | `u_S_kensaku` | [USKensaku](../CsFunctions2ker2.cs#L532) | 実装済検証済 | [Unicode Svarテスト](../tests/Program.cs#L3245) |
-| `0x0261` | `c_mcodeFullFilename` | [CmcodeFullFilename](../CsFunctions3ker.cs#L41) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
+| `0x0261` | `c_mcodeFullFilename` | [CmcodeFullFilename](../CsFunctions3ker.cs) | 実装済検証済 | [TestRemainingOsContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x0262` | `kankyoHensuNoKensaku_C` | [KankyoHensuNoKensaku_C](../CsFunctions3ker.cs#L80) | 実装済検証済 | [環境変数検索テスト](../tests/Program.cs#L3364) |
 | `0x0263` | `get_Arg_n` | [GetArgN](../CsFunctions3ker.cs#L70) | 実装済検証済 | [実引数・NULL終端・範囲外](../tests/Program.cs#L30) |
 | `0x0264` | `get_Arg_c` | [GetArgC](../CsFunctions3ker.cs#L53) | 実装済検証済 | [実引数・NULL終端・範囲外](../tests/Program.cs#L30) |
@@ -924,9 +924,9 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | `0x0293` | `c_findinfo_buffSize` | [CFindinfo_buffSize](../CsFunctions3ker.cs#L195) | 実装済検証済 | [ディレクトリ列挙テスト](../tests/Program.cs#L4091) |
 | `0x0294` | `c_finddir` | [CFinddir](../CsFunctions3ker.cs#L197) | 実装済検証済 | [ディレクトリ列挙テスト](../tests/Program.cs#L4091) |
 | `0x0295` | `c_closedir` | [CClosedir](../CsFunctions3ker.cs#L304) | 実装済検証済 | [ディレクトリ列挙テスト](../tests/Program.cs#L4091) |
-| `0x0296` | `c_O_BINARY` | [BinaryMode](../CsFunctions3ker.cs#L17) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
-| `0x0297` | `c_O_TEXT` | [TextMode](../CsFunctions3ker.cs#L21) | 実装済未検証 | 命令単位の期待値照合なし |
-| `0x0298` | `c_setmode` | [SetFileMode](../CsFunctions3ker.cs#L28) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
+| `0x0296` | `c_O_BINARY` | [BinaryMode](../CsFunctions3ker.cs) | 実装済検証済 | [TestRemainingOsContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0297` | `c_O_TEXT` | [TextMode](../CsFunctions3ker.cs) | 実装済検証済 | [TestRemainingOsContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x0298` | `c_setmode` | [SetFileMode](../CsFunctions3ker.cs) | 実装済検証済 | [TestRemainingOsContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x0299` | `c_chmod` | [C_chmod](../CsFunctions3ker.cs#L227) | 実装済検証済 | [chmod test](../tests/Program.cs#L3597) |
 | `0x029A` | `c_CLOCKS_PER_SEC` | [C_CLOCKS_PER_SEC](../CsFunctions3ker.cs#L196) | 実装済検証済 | [CPU clock/sleep test](../tests/Program.cs#L3562) |
 | `0x029B` | `c_clock` | [C_clock](../CsFunctions3ker.cs#L198) | 実装済検証済 | [CPU clock/sleep test](../tests/Program.cs#L3562) |
@@ -936,7 +936,7 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | `0x029F` | `dup_fd2` | [dup_fd2](../CsFunctions3ker.cs#L813) | 実装済検証済 | [pipe/descriptor test](../tests/Program.cs#L4119) |
 | `0x02A0` | `get_process_id` | [get_process_id](../CsFunctions3ker.cs) | 実装済検証済 | [process ID/wait test](../tests/Program.cs) |
 | `0x02A1` | `c_wait` | [C_wait](../CsFunctions3ker.cs) | 実装済検証済 | [process ID/wait test](../tests/Program.cs) |
-| `0x02A2` | `c_STILL_ACTIVE` | [C_STILL_ACTIVE](../CsFunctions3ker.cs#L251) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
+| `0x02A2` | `c_STILL_ACTIVE` | [C_STILL_ACTIVE](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで定数・2ワード結果を確認 |
 | `0x02A3` | `c_procstatus_2` | [c_procstatus_2](../CsFunctionsWinHandles.cs) | 実装済検証済 | process終了コード・無効handle |
 | `0x02A4` | `c_WSAStartup` | [C_WSAStartup](../CsFunctionsSockets.cs) | 実装済検証済 | Windows loopbackテスト |
 | `0x02A5` | `c_WSACleanup` | [C_WSACleanup](../CsFunctionsSockets.cs) | 実装済検証済 | Windows loopbackテスト |
@@ -956,21 +956,21 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | `0x02B3` | `c_write_socket` | [c_write_socket](../CsFunctionsSockets.cs) | 実装済検証済 | TCP送信 |
 | `0x02B4` | `c_recvfrom` | [c_recvfrom](../CsFunctionsSockets.cs) | 実装済検証済 | UDP・送信元アドレス |
 | `0x02B5` | `c_sendto` | [c_sendto](../CsFunctionsSockets.cs) | 実装済検証済 | UDP送信 |
-| `0x02B6` | `c_load_module` | — | 未実装 | 未登録 |
-| `0x02B7` | `c_load_module_only` | — | 未実装 | 未登録 |
-| `0x02B8` | `c_get_funcaddr_only` | — | 未実装 | 未登録 |
-| `0x02B9` | `c_free_library` | — | 未実装 | 未登録 |
-| `0x02BA` | `c_API0` | — | 未実装 | 未登録 |
-| `0x02BB` | `c_API1` | — | 未実装 | 未登録 |
-| `0x02BC` | `c_API2` | — | 未実装 | 未登録 |
-| `0x02BD` | `c_API3` | — | 未実装 | 未登録 |
-| `0x02BE` | `c_API4` | — | 未実装 | 未登録 |
-| `0x02BF` | `c_API5` | — | 未実装 | 未登録 |
-| `0x02C0` | `c_API6` | — | 未実装 | 未登録 |
-| `0x02C1` | `c_API7` | — | 未実装 | 未登録 |
-| `0x02C2` | `c_API8` | — | 未実装 | 未登録 |
-| `0x02C3` | `c_API9` | — | 未実装 | 未登録 |
-| `0x02C4` | `c_isCRTyped` | [c_isCRTyped](../CsFunctionsConsoleInput.cs) | 実装済未検証 | 入力recordの集計はテスト済み。実console入力は未検証 |
+| `0x02B6` | `c_load_module` | [c_load_module](../CsFunctionsWinLibrary.cs) | 実装済検証済 | Windowsロード・取得・失敗 |
+| `0x02B7` | `c_load_module_only` | [c_load_module_only](../CsFunctionsWinLibrary.cs) | 実装済検証済 | Windowsロード・失敗・複数参照 |
+| `0x02B8` | `c_get_funcaddr_only` | [c_get_funcaddr_only](../CsFunctionsWinLibrary.cs) | 実装済検証済 | export取得・失敗 |
+| `0x02B9` | `c_free_library` | [c_free_library](../CsFunctionsWinLibrary.cs) | 実装済検証済 | 参照寿命・解放・不正ID |
+| `0x02BA` | `c_API0` | [c_API0](../CsFunctionsWinApi.cs) | 実装済検証済 | 限定API・process ID・不明関数拒否 |
+| `0x02BB` | `c_API1` | [c_API1](../CsFunctionsWinApi.cs) | 実装済検証済 | 限定API・ASCIZ入力 |
+| `0x02BC` | `c_API2` | [c_API2](../CsFunctionsWinApi.cs) | 実装済検証済 | 限定API・ディレクトリ出力・バッファ不足 |
+| `0x02BD` | `c_API3` | [c_API3](../CsFunctionsWinApi.cs) | 実装済検証済 | 限定API・符号付き演算・環境変数 |
+| `0x02BE` | `c_API4` | [c_API4](../CsFunctionsWinApi.cs) | 実装済検証済 | 限定API・一時ファイル名生成 |
+| `0x02BF` | `c_API5` | [c_API5](../CsFunctionsWinTypedApi.cs) | 実装済検証済 | 限定API・同期pipe読取り |
+| `0x02C0` | `c_API6` | [c_API6](../CsFunctionsWinTypedApi.cs) | 実装済検証済 | 限定API・UTF-8変換 |
+| `0x02C1` | `c_API7` | [c_API7](../CsFunctionsWinTypedApi.cs) | 実装済検証済 | 限定API・日付書式 |
+| `0x02C2` | `c_API8` | [c_API8](../CsFunctionsWinTypedApi.cs) | 実装済検証済 | 限定API・UTF-16変換 |
+| `0x02C3` | `c_API9` | [c_API9](../CsFunctionsWinTypedApi.cs) | 実装済検証済 | 限定API・大文字変換・未対応option拒否 |
+| `0x02C4` | `c_isCRTyped` | [c_isCRTyped](../CsFunctionsConsoleInput.cs) | 実装済検証済 | [TestPrivateConsole](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x02C5` | `c_getErrorStringEx` | [c_getErrorStringEx](../CsFunctions3ker.cs) | 実装済検証済 | Windowsメッセージ・未存在番号 |
 | `0x02C6` | `c_freeErrorStringEx` | [c_freeErrorStringEx](../CsFunctions3ker.cs) | 実装済検証済 | ASCIZ解放・NULL |
 | `0x02C7` | `c_readFileEx` | [c_readFileEx](../CsFunctionsWinHandles.cs) | 実装済検証済 | pipe読み取り |
@@ -979,21 +979,21 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | `0x02CA` | `c_writeEx` | [c_writeEx](../CsFunctionsWinHandles.cs) | 実装済検証済 | pipe・file |
 | `0x02CB` | `c_writeBlockEx` | [c_writeBlockEx](../CsFunctionsWinHandles.cs) | 実装済検証済 | 長さ付きblock |
 | `0x02CC` | `c_closeHandle` | [c_closeHandle](../CsFunctionsWinHandles.cs) | 実装済検証済 | close・無効handle |
-| `0x02CD` | `lowSecurityMode` | [LowSecurityMode](../CsFunctions3ker.cs#L9) | 実装済未検証 | 状態切替えのみ。OS操作の検証ではない |
-| `0x02CE` | `hiSecurityMode` | [HighSecurityMode](../CsFunctions3ker.cs#L10) | 実装済未検証 | 状態切替えのみ。OS操作の検証ではない |
+| `0x02CD` | `lowSecurityMode` | [LowSecurityMode](../CsFunctions3ker.cs) | 実装済検証済 | [TestRemainingOsContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
+| `0x02CE` | `hiSecurityMode` | [HighSecurityMode](../CsFunctions3ker.cs) | 実装済検証済 | [TestRemainingOsContracts](../tests/Program.cs): 期待値・スタック・メモリ/即値契約を確認 |
 | `0x02CF` | `c_createAnonymousPipe` | [c_createAnonymousPipe](../CsFunctionsWinHandles.cs) | 実装済検証済 | 通常・低security |
-| `0x02D0` | `c_CREATE_NEW_CONSOLE` | [C_CREATE_NEW_CONSOLE](../CsFunctions3ker.cs#L252) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
-| `0x02D1` | `c_DETACHED_PROCESS` | [C_DETACHED_PROCESS](../CsFunctions3ker.cs#L253) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
-| `0x02D2` | `c_HIGH_PRIORITY_CLASS` | [C_HIGH_PRIORITY_CLASS](../CsFunctions3ker.cs#L254) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
-| `0x02D3` | `c_IDLE_PRIORITY_CLASS` | [C_IDLE_PRIORITY_CLASS](../CsFunctions3ker.cs#L255) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
-| `0x02D4` | `c_NORMAL_PRIORITY_CLASS` | [C_NORMAL_PRIORITY_CLASS](../CsFunctions3ker.cs#L256) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
-| `0x02D5` | `c_REALTIME_PRIORITY_CLASS` | [C_REALTIME_PRIORITY_CLASS](../CsFunctions3ker.cs#L257) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
+| `0x02D0` | `c_CREATE_NEW_CONSOLE` | [C_CREATE_NEW_CONSOLE](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで定数・2ワード結果を確認 |
+| `0x02D1` | `c_DETACHED_PROCESS` | [C_DETACHED_PROCESS](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで定数・2ワード結果を確認 |
+| `0x02D2` | `c_HIGH_PRIORITY_CLASS` | [C_HIGH_PRIORITY_CLASS](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで定数・2ワード結果を確認 |
+| `0x02D3` | `c_IDLE_PRIORITY_CLASS` | [C_IDLE_PRIORITY_CLASS](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで定数・2ワード結果を確認 |
+| `0x02D4` | `c_NORMAL_PRIORITY_CLASS` | [C_NORMAL_PRIORITY_CLASS](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで定数・2ワード結果を確認 |
+| `0x02D5` | `c_REALTIME_PRIORITY_CLASS` | [C_REALTIME_PRIORITY_CLASS](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで定数・2ワード結果を確認 |
 | `0x02D6` | `c_CreateProcess` | [c_CreateProcess](../CsFunctionsWinHandles.cs) | 実装済検証済 | process起動・未存在 |
 | `0x02D7` | `c_CreateFile` | [c_CreateFile](../CsFunctionsWinHandles.cs) | 実装済検証済 | 作成・既存open |
-| `0x02D8` | `c_CreateFileMapping` | — | 未実装 | 未登録 |
-| `0x02D9` | `c_OpenFileMapping` | — | 未実装 | 未登録 |
-| `0x02DA` | `c_MapViewOfFile` | — | 未実装 | 未登録 |
-| `0x02DB` | `c_UnmapViewOfFile` | — | 未実装 | 未登録 |
+| `0x02D8` | `c_CreateFileMapping` | [c_CreateFileMapping](../CsFunctionsWinMapping.cs) | 実装済検証済 | file mapping作成・重複 |
+| `0x02D9` | `c_OpenFileMapping` | [c_OpenFileMapping](../CsFunctionsWinMapping.cs) | 実装済検証済 | 名前付きmapping |
+| `0x02DA` | `c_MapViewOfFile` | [c_MapViewOfFile](../CsFunctionsWinMapping.cs) | 実装済検証済 | 複数viewの共有 |
+| `0x02DB` | `c_UnmapViewOfFile` | [c_UnmapViewOfFile](../CsFunctionsWinMapping.cs) | 実装済検証済 | 解放・無効アドレス |
 | `0x02DC` | `c_CreateEvent` | [c_CreateEvent](../CsFunctionsWinSync.cs) | 実装済検証済 | 作成・重複 |
 | `0x02DD` | `c_CreateAnonymousEvent` | [c_CreateAnonymousEvent](../CsFunctionsWinSync.cs) | 実装済検証済 | 作成・通知 |
 | `0x02DE` | `c_OpenEvent` | [c_OpenEvent](../CsFunctionsWinSync.cs) | 実装済検証済 | 既存event |
@@ -1004,20 +1004,20 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | `0x02E3` | `c_ReleaseMutex` | [c_ReleaseMutex](../CsFunctionsWinSync.cs) | 実装済検証済 | 所有権の解放 |
 | `0x02E4` | `c_WaitForSingleObject` | [c_WaitForSingleObject](../CsFunctionsWinSync.cs) | 実装済検証済 | 通知・timeout・無効handle |
 | `0x02E5` | `c_WaitForMultipleObject` | [c_WaitForMultipleObject](../CsFunctionsWinSync.cs) | 実装済検証済 | 通知index・個数超過 |
-| `0x02E6` | `c_INFINITE` | [C_INFINITE](../CsFunctions3ker.cs#L258) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
-| `0x02E7` | `c_WAIT_OBJECT_0` | [C_WAIT_OBJECT_0](../CsFunctions3ker.cs#L259) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
-| `0x02E8` | `c_WAIT_ABANDONED_0` | [C_WAIT_ABANDONED_0](../CsFunctions3ker.cs#L260) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
-| `0x02E9` | `c_WAIT_TIMEOUT` | [C_WAIT_TIMEOUT](../CsFunctions3ker.cs#L261) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
-| `0x02EA` | `c_HKEY_CLASSES_ROOT` | [C_HKEY_CLASSES_ROOT](../CsFunctions3ker.cs#L262) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
-| `0x02EB` | `c_HKEY_CURRENT_USER` | [C_HKEY_CURRENT_USER](../CsFunctions3ker.cs#L263) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
-| `0x02EC` | `c_HKEY_LOCAL_MACHINE` | [C_HKEY_LOCAL_MACHINE](../CsFunctions3ker.cs#L264) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
-| `0x02ED` | `c_HKEY_USERS` | [C_HKEY_USERS](../CsFunctions3ker.cs#L265) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
-| `0x02EE` | `c_get_registry_value` | [C_get_registry_value](../CsFunctions3ker.cs#L267) | 実装済未検証 | [registry test](../tests/Program.cs#L3652) |
-| `0x02EF` | `famari` | [famari](../CsFunctions3ker.cs#L336) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
-| `0x02F0` | `other_dummy_02` | [other_dummy_02](../CsFunctions3ker.cs#L343) | 実装済未検証 | 正規Cの空関数。tail opcode test未確認 |
-| `0x02F1` | `other_dummy_03` | [other_dummy_03](../CsFunctions3ker.cs#L344) | 実装済未検証 | 正規Cの空関数。tail opcode test未確認 |
-| `0x02F2` | `other_dummy_04` | [other_dummy_04](../CsFunctions3ker.cs#L345) | 実装済未検証 | 正規Cの空関数。tail opcode test未確認 |
-| `0x02F3` | `other_dummy_05` | [other_dummy_05](../CsFunctions3ker.cs#L346) | 実装済未検証 | 正規Cの空関数。tail opcode test未確認 |
-| `0x02F4` | `other_dummy_06` | [other_dummy_06](../CsFunctions3ker.cs#L347) | 実装済未検証 | 正規Cの空関数。tail opcode test未確認 |
-| `0x02F5` | `other_dummy_07` | [other_dummy_07](../CsFunctions3ker.cs#L348) | 実装済未検証 | 正規Cの空関数。tail opcode test未確認 |
-| `0x02F6` | `other_dummy_08` | [other_dummy_08](../CsFunctions3ker.cs#L349) | 実装済未検証 | 正規Cの空関数。tail opcode test未確認 |
+| `0x02E6` | `c_INFINITE` | [C_INFINITE](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで定数・2ワード結果を確認 |
+| `0x02E7` | `c_WAIT_OBJECT_0` | [C_WAIT_OBJECT_0](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで定数・2ワード結果を確認 |
+| `0x02E8` | `c_WAIT_ABANDONED_0` | [C_WAIT_ABANDONED_0](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで定数・2ワード結果を確認 |
+| `0x02E9` | `c_WAIT_TIMEOUT` | [C_WAIT_TIMEOUT](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで定数・2ワード結果を確認 |
+| `0x02EA` | `c_HKEY_CLASSES_ROOT` | [C_HKEY_CLASSES_ROOT](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで定数・2ワード結果を確認 |
+| `0x02EB` | `c_HKEY_CURRENT_USER` | [C_HKEY_CURRENT_USER](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで定数・2ワード結果を確認 |
+| `0x02EC` | `c_HKEY_LOCAL_MACHINE` | [C_HKEY_LOCAL_MACHINE](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで定数・2ワード結果を確認 |
+| `0x02ED` | `c_HKEY_USERS` | [C_HKEY_USERS](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで定数・2ワード結果を確認 |
+| `0x02EE` | `c_get_registry_value` | [C_get_registry_value](../CsFunctions3ker.cs) | 実装済検証済 | TestRegistryValueで文字列・binary・未存在を確認 |
+| `0x02EF` | `famari` | [famari](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで正負の剰余を確認 |
+| `0x02F0` | `other_dummy_02` | [other_dummy_02](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで予約no-op・スタック保持を確認 |
+| `0x02F1` | `other_dummy_03` | [other_dummy_03](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで予約no-op・スタック保持を確認 |
+| `0x02F2` | `other_dummy_04` | [other_dummy_04](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで予約no-op・スタック保持を確認 |
+| `0x02F3` | `other_dummy_05` | [other_dummy_05](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで予約no-op・スタック保持を確認 |
+| `0x02F4` | `other_dummy_06` | [other_dummy_06](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで予約no-op・スタック保持を確認 |
+| `0x02F5` | `other_dummy_07` | [other_dummy_07](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで予約no-op・スタック保持を確認 |
+| `0x02F6` | `other_dummy_08` | [other_dummy_08](../CsFunctions3ker.cs) | 実装済検証済 | TestTailOpcodesで予約no-op・スタック保持を確認 |

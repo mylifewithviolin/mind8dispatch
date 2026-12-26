@@ -7,6 +7,7 @@ namespace Mind8Kernel
         internal StackPointer? Stack { get; private set; }
         internal MCodePointer? Code { get; private set; }
         internal uint Address => address;
+        internal bool IsNull { get; private set; }
         internal uint DataSize => checked((uint)dataArray.Length);
 
         public void SetupDataArray(uint size)
@@ -20,6 +21,12 @@ namespace Mind8Kernel
             address = checked((uint)index);
             Stack = null;
             Code = null;
+            IsNull = false;
+        }
+        internal void PointNull()
+        {
+            ResetDataIndex(0);
+            IsNull = true;
         }
 
         public void PointStack(StackPointer pointer, int byteOffset) =>
@@ -72,6 +79,7 @@ namespace Mind8Kernel
 
         private ulong ReadValue(int size)
         {
+            if (IsNull) throw new InvalidOperationException("The access pointer is null.");
             if (Stack is not null) return Stack.ReadAddress(address, size);
             byte[] bytes = Code is not null ? Code.GetUb(address, (uint)size) : GetBytes(address, (uint)size);
             ulong value = 0;
@@ -81,6 +89,7 @@ namespace Mind8Kernel
 
         private void WriteValue(ulong value, int size)
         {
+            if (IsNull) throw new InvalidOperationException("The access pointer is null.");
             if (Stack is not null) { Stack.WriteAddress(address, value, size); return; }
             Span<byte> bytes = stackalloc byte[8];
             for (int i = 0; i < size; i++) bytes[i] = (byte)(value >> (8 * i));
@@ -107,6 +116,7 @@ namespace Mind8Kernel
 
         public void SetUb4Msi(byte value, uint length)
         {
+            if (IsNull) throw new InvalidOperationException("The access pointer is null.");
             for (uint i = 0; i < length; i++)
             {
                 uint target = checked(address + i);

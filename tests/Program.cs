@@ -7,6 +7,12 @@ using System.Reflection;
 using Microsoft.Win32;
 using Mind8Kernel;
 
+if (args.Length == 1 && args[0] == "--private-console")
+{
+    VerifyPrivateConsoleInput();
+    return 0;
+}
+
 var tests = new (string Name, Action Run)[]
 {
     ("extensionless path is resolved", TestExtensionlessPath),
@@ -31,6 +37,17 @@ var tests = new (string Name, Action Run)[]
     ("empty stack pop reports underflow without changing state", TestPopUnderflow),
     ("native stack margin preserves memory and rejects reads beyond its boundary", TestNativeStackMargin),
     ("generic exit preserves 32-bit return addresses and releases its frame", TestGenericExit),
+    ("reserve and exit variants preserve full return addresses", TestReserveAndExitVariants),
+    ("conditional exits and jumps preserve their branch contracts", TestConditionalExitsAndJumps),
+    ("dynamic execution runs return-stack code and restores its caller", TestDynamicExecution),
+    ("pointer setup and aliases preserve tagged addresses and memory", TestPointerSetup),
+    ("direct and indirect scalar variables preserve widths and word order", TestScalarVariableContracts),
+    ("variable mutations wrap at their declared widths and preserve neighbors", TestVariableMutations),
+    ("numeric and string literals consume exact immediates and padding", TestLiteralContracts),
+    ("integer updates and drops preserve the two-word value contract", TestRemainingIntegerContracts),
+    ("string state and descriptor operations preserve their contracts", TestRemainingStringState),
+    ("filename, file modes and security switches operate on owned resources", TestRemainingOsContracts),
+    ("console inspection peeks at a private child console without consuming input", TestPrivateConsole),
     ("runtime arguments preserve argc and null-terminated Shift-JIS values", TestRuntimeArguments),
     ("CLI instruction tracing requires -D and excludes it from program arguments", TestCliTraceOption),
     ("output device distinguishes handles and preserves CRLF", TestOutputHandles),
@@ -103,6 +120,9 @@ var tests = new (string Name, Action Run)[]
     ("Windows process handles support creation and exit status", TestWindowsNativeProcess),
     ("Windows events and mutexes preserve wait and handle contracts", TestWindowsSynchronization),
     ("console input counting distinguishes key down, enter, and other events", TestConsoleInputCounting),
+    ("Windows mapped views share live bytes and preserve handle lifetimes", TestWindowsFileMapping),
+    ("Windows module loading preserves export and lifetime contracts", TestWindowsModuleLoading),
+    ("typed Windows API calls marshal known signatures and reject unknown ones", TestTypedWindowsApi),
     ("file metadata, timestamps, and directory operations preserve contracts", TestFileMetadataAndDirectories),
     ("process spawn preserves wait, path-search, and errno contracts", TestProcessSpawn),
     ("process ID and Windows wait opcodes preserve their contracts", TestProcessWait),
@@ -277,6 +297,618 @@ static void TestNativeStackMargin()
     stack.ResetStackPointer();
     Assert(stack.IsCurrentStackPointerInit() && stack.GetCurrentStackPointer() == initial,
         "reset did not restore the native empty stack");
+}
+
+static void TestReserveAndExitVariants()
+{
+    for (ushort opcode = 0x0019; opcode <= 0x001F; opcode++)
+    {
+        DispatchFixture fixture = CreateDispatcher(3);
+        fixture.ReturnStack.PushUl(0x12345678);
+        int words = opcode == 0x001F ? 3 : opcode - 0x0018;
+        uint initial = fixture.ReturnStack.GetCurrentStackPointer();
+        fixture.Functions[opcode]();
+        Assert(fixture.ReturnStack.GetCurrentStackPointer() == initial - words &&
+            fixture.ReturnStack.GetUlOffset(words) == 0x12345678,
+            $"reserve 0x{opcode:X4} changed the frame or its caller");
+        Assert(fixture.McodePointer.GetMcodeIndex() == (opcode == 0x001F ? 0x72u : 0x70u),
+            "reserve consumed the wrong immediate length");
+    }
+    for (ushort opcode = 0x0020; opcode <= 0x0026; opcode++)
+    {
+        DispatchFixture fixture = CreateDispatcher();
+        fixture.ReturnStack.PushUl(0x76543210);
+        fixture.ReturnStack.MoveStackPointer(-(opcode - 0x0020));
+        fixture.Functions[opcode]();
+        Assert(fixture.McodePointer.GetMcodeIndex() == 0x76543210 &&
+            fixture.ReturnStack.GetCurrentStackPointer() == fixture.InitialReturnStackPointer,
+            $"exit 0x{opcode:X4} did not release its frame or preserve its 32-bit return");
+    }
+}
+
+static void TestConditionalExitsAndJumps()
+{
+    for (ushort opcode = 0x0028; opcode <= 0x002D; opcode++)
+    foreach (uint condition in new[] { 0u, 1u, uint.MaxValue })
+    {
+        DispatchFixture fixture = CreateDispatcher(2);
+        fixture.ReturnStack.PushUl(0x12345678);
+        fixture.ReturnStack.MoveStackPointer(-1);
+        fixture.DataStack.PushUl(condition); fixture.DataStack.PushUl(0xABCDEF01);
+        bool exits = opcode <= 0x002A ? condition != 0 : condition == 0;
+        int resultKind = (opcode - 0x0028) % 3;
+        fixture.Functions[opcode]();
+        Assert(fixture.McodePointer.GetMcodeIndex() == (exits ? 0x12345678u : 0x72u),
+            $"conditional exit 0x{opcode:X4} chose the wrong path");
+        Assert(fixture.ReturnStack.GetCurrentStackPointer() ==
+            fixture.InitialReturnStackPointer - (exits ? 0u : 2u), "conditional exit changed the wrong frame");
+        if (exits && resultKind != 0)
+        {
+            Assert(fixture.DataStack.PopUl() == 0 &&
+                fixture.DataStack.PopUl() == (uint)(resultKind - 1), "conditional exit returned the wrong boolean");
+        }
+        Assert(fixture.DataStack.GetCurrentStackPointer() == fixture.InitialDataStackPointer,
+            "conditional exit consumed the wrong number of words");
+    }
+    foreach (short displacement in new short[] { 8, -6 })
+    {
+        DispatchFixture fixture = CreateDispatcher(unchecked((ushort)displacement));
+        fixture.Functions[0x002E]();
+        Assert(fixture.McodePointer.GetMcodeIndex() == unchecked((uint)(0x70 + displacement)),
+            "relative jump did not use the immediate address as its base");
+    }
+    DispatchFixture indexed = CreateDispatcher(1);
+    var table = new LocTablePointer();
+    table.SetupLocArray([0, 0, 0, 0, 0x78, 0x56, 0x34, 0x12]);
+    SetField(typeof(Dispatcher), indexed.Dispatcher, "lp", table);
+    indexed.Functions[0x002F]();
+    Assert(indexed.McodePointer.GetMcodeIndex() == 0x12345678, "indexed jump did not use its word table");
+    foreach (ushort opcode in new ushort[] { 0x00EC, 0x00ED })
+    foreach (uint condition in new[] { 0u, 1u, uint.MaxValue })
+    foreach (short displacement in new short[] { 8, -6 })
+    {
+        DispatchFixture fixture = CreateDispatcher(unchecked((ushort)displacement));
+        fixture.DataStack.PushUl(condition); fixture.DataStack.PushUl(0x55555555);
+        fixture.Functions[opcode]();
+        bool skipsWord = opcode == 0x00EC ? condition != 0 : condition == 0;
+        Assert(fixture.McodePointer.GetMcodeIndex() ==
+            (skipsWord ? 0x72u : unchecked((uint)(0x70 + displacement))), "IF chose the wrong displacement");
+        Assert(fixture.DataStack.GetCurrentStackPointer() == fixture.InitialDataStackPointer,
+            "IF did not consume both condition words");
+    }
+}
+
+static void TestDynamicExecution()
+{
+    DispatchFixture fixture = CreateDispatcher(0x0011, 0x0017);
+    fixture.Dispatcher.TraceEnabled = false;
+    fixture.DataStack.PushUl(0x0096); fixture.DataStack.PushUl(0);
+    Assert(fixture.Dispatch() == 0 && fixture.McodePointer.GetMcodeIndex() == 0x74,
+        "dynamic execution did not restore the next caller instruction");
+    Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 1 &&
+        fixture.ReturnStack.GetCurrentStackPointer() == fixture.InitialReturnStackPointer,
+        "dynamic execution did not run the opcode or release both frame words");
+    fixture = CreateDispatcher(0x0011, 0x0017);
+    fixture.Dispatcher.TraceEnabled = false;
+    fixture.McodePointer.WriteBytes(0x80, new byte[] { 0x96, 0, 0x20, 0 });
+    var table = new LocTablePointer();
+    table.SetupLocArray([0, 0, 0, 0, 0x80, 0, 0, 0]);
+    SetField(typeof(Dispatcher), fixture.Dispatcher, "lp", table);
+    fixture.DataStack.PushUl(0x8001); fixture.DataStack.PushUl(0);
+    Assert(fixture.Dispatch() == 0 && fixture.McodePointer.GetMcodeIndex() == 0x74 &&
+        fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 1 &&
+        fixture.ReturnStack.GetCurrentStackPointer() == fixture.InitialReturnStackPointer,
+        "dynamic Mind word execution did not return through its stack-resident END_EXECUTE");
+    fixture = CreateDispatcher();
+    fixture.ReturnStack.PushUl(0x76543210); fixture.ReturnStack.PushUl(0x00100012);
+    fixture.Functions[0x0010]();
+    Assert(fixture.McodePointer.GetMcodeIndex() == 0x76543210 &&
+        fixture.ReturnStack.GetCurrentStackPointer() == fixture.InitialReturnStackPointer,
+        "END_EXECUTE truncated its return address or retained its frame");
+    fixture.DataStack.PushUl(0x12345678); fixture.ReturnStack.PushUl(0x87654321);
+    fixture.Functions[0x0012]();
+    Assert(fixture.DataStack.PopUl() == 0x12345678 && fixture.ReturnStack.PopUl() == 0x87654321 &&
+        fixture.McodePointer.GetMcodeIndex() == 0x76543210, "musyori changed execution state");
+}
+
+static void TestPointerSetup()
+{
+    foreach (ushort opcode in new ushort[] { 0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037, 0x0039 })
+    {
+        DispatchFixture fixture = CreateDispatcher(16, 0, 7, 0);
+        var access = (AccessPointer)typeof(Dispatcher).GetField("ap", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(fixture.Dispatcher)!;
+        access.SetupDataArray(128); access.ResetDataIndex(32); access.SetUl(0x12345678);
+        fixture.DataStack.PushUl(0xABCDEF01); fixture.DataStack.PushUl(5);
+        fixture.Functions[opcode]();
+        if (opcode == 0x0030)
+        {
+            fixture.Functions[0x0033]();
+            Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 0,
+                "null pointer was represented as data offset zero");
+            Assert(access.CaptureDebugData()[32] == 0x78, "POINT_NULL wrote through the old pointer");
+            bool rejected = false;
+            try { fixture.Functions[0x0045](); }
+            catch (InvalidOperationException) { rejected = true; }
+            Assert(rejected, "null pointer dereference was accepted");
+        }
+        else if (opcode == 0x0036)
+            Assert(access.GetCurrentDataIndex() == 16, "global pointer used the wrong offset");
+        else if (opcode == 0x0037)
+        {
+            fixture.Functions[0x0033]();
+            Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 16,
+                "code pointer used the wrong memory tag");
+        }
+        else if (opcode == 0x0035)
+            Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 0xABCDEF01,
+                "address extraction did not clear only the size word");
+        else
+        {
+            uint length = fixture.DataStack.PopUl(), address = fixture.DataStack.PopUl();
+            (uint expectedAddress, uint expectedLength) = opcode switch
+            {
+                0x0031 or 0x0032 => (0u, 0u),
+                0x0033 => (0x80000020u, 0u),
+                0x0034 => (0x80000020u, 16u),
+                _ => (16u, 7u)
+            };
+            Assert(address == expectedAddress && length == expectedLength, $"pointer 0x{opcode:X4} returned the wrong descriptor");
+        }
+        uint expectedIndex = opcode switch { 0x0034 or 0x0036 or 0x0037 => 0x74, 0x0039 => 0x78, _ => 0x70 };
+        Assert(fixture.McodePointer.GetMcodeIndex() == expectedIndex, "pointer consumed the wrong immediate length");
+    }
+    for (ushort opcode = 0x003B; opcode <= 0x0042; opcode++)
+    {
+        DispatchFixture fixture = CreateDispatcher(10);
+        fixture.ReturnStack.MoveStackPointer(-6);
+        uint initial = fixture.ReturnStack.GetCurrentStackPointer();
+        int offset = opcode == 0x0042 ? 10 : (opcode - 0x003A) * 2;
+        var access = (AccessPointer)typeof(Dispatcher).GetField("ap", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(fixture.Dispatcher)!;
+        fixture.Functions[opcode]();
+        fixture.ReturnStack.MoveStackPointer(-1);
+        access.SetUs(0x5678);
+        Assert(fixture.ReturnStack.ReadAddress(initial * 4 + (uint)offset, 2) == 0x5678,
+            "local pointer followed the moved frame or used word rather than byte offsets");
+        fixture.Functions[0x0033]();
+        Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == (0xC0000000 | initial * 4 + (uint)offset),
+            "local pointer did not retain its tagged address");
+        Assert(fixture.McodePointer.GetMcodeIndex() == (opcode == 0x0042 ? 0x72u : 0x70u),
+            "local pointer consumed the wrong immediate length");
+    }
+    DispatchFixture alias = CreateDispatcher(6, 9);
+    alias.ReturnStack.MoveStackPointer(-4);
+    uint frame = alias.ReturnStack.GetCurrentStackPointer();
+    alias.Functions[0x0044]();
+    Assert(alias.DataStack.PopUl() == 9 && alias.DataStack.PopUl() == (0xC0000000 | frame * 4 + 6) &&
+        alias.ReturnStack.GetCurrentStackPointer() == frame && alias.McodePointer.GetMcodeIndex() == 0x74,
+        "local address alias did not preserve its frame and descriptor");
+}
+
+static void TestScalarVariableContracts()
+{
+    foreach (bool direct in new[] { false, true })
+    for (int kind = 0; kind < (direct ? 5 : 6); kind++)
+    {
+        int width = kind switch { 0 => 1, 1 => 2, 2 => 4, _ => 8 };
+        bool swapped = kind >= 4;
+        DispatchFixture fixture = CreateDispatcher(16, 0);
+        var access = (AccessPointer)typeof(Dispatcher).GetField("ap", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(fixture.Dispatcher)!;
+        access.SetupDataArray(128); access.ResetDataIndex(16); access.SetUll(0x0123456789ABCDEF);
+        access.ResetDataIndex(direct ? 80u : 16u);
+        fixture.DataStack.PushUl(0xBEEF);
+        fixture.Functions[(ushort)((direct ? 0x004C : 0x0045) + kind)]();
+        uint expectedLow = width switch { 1 => 0xEF, 2 => 0xCDEF, _ => 0x89ABCDEF };
+        uint expectedHigh = width == 8 ? 0x01234567u : 0;
+        Assert(fixture.DataStack.PopUl() == (swapped ? expectedLow : expectedHigh) &&
+            fixture.DataStack.PopUl() == (swapped ? expectedHigh : expectedLow) &&
+            fixture.DataStack.PopUl() == 0xBEEF, "scalar read used the wrong width, word order or stack depth");
+        Assert(access.GetCurrentDataIndex() == (direct ? 80u : 16u) &&
+            fixture.McodePointer.GetMcodeIndex() == (direct ? 0x74u : 0x70u),
+            "direct read changed AccessPointer or consumed the wrong immediate");
+
+        fixture = CreateDispatcher(16, 0);
+        access = (AccessPointer)typeof(Dispatcher).GetField("ap", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(fixture.Dispatcher)!;
+        access.SetupDataArray(128); access.ResetDataIndex(16); access.SetUll(ulong.MaxValue);
+        access.ResetDataIndex(direct ? 80u : 16u);
+        fixture.DataStack.PushUl(0xBEEF);
+        fixture.DataStack.PushUl(0x89ABCDEF); fixture.DataStack.PushUl(0x01234567);
+        fixture.Functions[(ushort)((direct ? 0x0063 : 0x005A) + kind)]();
+        byte[] expected = Enumerable.Repeat((byte)0xFF, 8).ToArray();
+        byte[] value = BitConverter.GetBytes(swapped ? 0x89ABCDEF01234567UL : 0x0123456789ABCDEFUL);
+        value.AsSpan(0, width).CopyTo(expected);
+        Assert(access.GetBytes(16, 8).SequenceEqual(expected) && fixture.DataStack.PopUl() == 0xBEEF,
+            "scalar write damaged neighbors, reversed words or consumed the wrong stack depth");
+        Assert(access.GetCurrentDataIndex() == (direct ? 80u : 16u) &&
+            fixture.McodePointer.GetMcodeIndex() == (direct ? 0x74u : 0x70u),
+            "direct write changed AccessPointer or consumed the wrong immediate");
+    }
+}
+
+static void TestVariableMutations()
+{
+    foreach ((ushort first, int action) in new (ushort, int)[] { (0x006F, 0), (0x0077, 1), (0x007B, -1), (0x007F, 2), (0x0085, 3), (0x008A, -3) })
+    for (int kind = 0; kind < 4; kind++)
+    foreach (ulong initial in new[] { 0UL, 1UL, ulong.MaxValue })
+    {
+        int width = 1 << kind;
+        ulong mask = width == 8 ? ulong.MaxValue : (1UL << (width * 8)) - 1;
+        DispatchFixture fixture = CreateDispatcher();
+        var access = (AccessPointer)typeof(Dispatcher).GetField("ap", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(fixture.Dispatcher)!;
+        access.SetupDataArray(128); access.ResetDataIndex(16); access.SetUll(initial);
+        fixture.DataStack.PushUl(0xBEEF);
+        if (Math.Abs(action) == 3)
+        {
+            fixture.DataStack.PushUl(2); fixture.DataStack.PushUl(kind == 3 ? 1u : 0xABCDEF01);
+        }
+        fixture.Functions[(ushort)(first + kind)]();
+        ulong delta = kind == 3 ? 0x100000002UL : 2;
+        ulong result = action switch
+        {
+            0 => 0, 1 => unchecked(initial + 1), -1 => unchecked(initial - 1), 2 => 1,
+            3 => unchecked(initial + delta), _ => unchecked(initial - delta)
+        };
+        ulong expected = (initial & ~mask) | (result & mask);
+        Assert(access.GetUll() == expected && fixture.DataStack.PopUl() == 0xBEEF &&
+            fixture.McodePointer.GetMcodeIndex() == 0x70, $"variable 0x{first + kind:X4} did not wrap or preserve adjacent bytes");
+    }
+    DispatchFixture clear = CreateDispatcher();
+    var target = (AccessPointer)typeof(Dispatcher).GetField("ap", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .GetValue(clear.Dispatcher)!;
+    target.SetupDataArray(128); target.ResetDataIndex(16); target.SetUll(ulong.MaxValue);
+    clear.Functions[0x0074]();
+    Assert(target.GetUll() == 0 && clear.DataStack.GetCurrentStackPointer() == clear.InitialDataStackPointer,
+        "Svar clear did not clear both fields");
+    target.SetUll(ulong.MaxValue);
+    clear.DataStack.PushUl(0x80000012); clear.DataStack.PushUl(3);
+    clear.Functions[0x0076]();
+    Assert(target.GetBytes(16, 8).SequenceEqual(new byte[] { 255, 255, 0, 0, 0, 255, 255, 255 }) &&
+        clear.DataStack.GetCurrentStackPointer() == clear.InitialDataStackPointer, "clear-memory alias did not honor its byte range");
+}
+
+static void TestLiteralContracts()
+{
+    for (ushort opcode = 0x0095; opcode <= 0x009F; opcode++)
+    {
+        DispatchFixture fixture = CreateDispatcher();
+        fixture.DataStack.PushUl(0xBEEF);
+        fixture.Functions[opcode]();
+        Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == opcode - 0x0095 &&
+            fixture.DataStack.PopUl() == 0xBEEF && fixture.McodePointer.GetMcodeIndex() == 0x70,
+            "small literal corrupted the stack or consumed an immediate");
+    }
+    foreach ((ushort opcode, uint low, uint high, uint next) in new (ushort, uint, uint, uint)[]
+    {
+        (0x00A0, 0xCDEF, 0, 0x72), (0x00A1, 0xFFFFCDEF, 0, 0x72),
+        (0x00A2, 0x89ABCDEF, 0, 0x74), (0x00A3, 0x01234567, 0x89ABCDEF, 0x78)
+    })
+    {
+        DispatchFixture fixture = CreateDispatcher(0xCDEF, 0x89AB, 0x4567, 0x0123);
+        fixture.Functions[opcode]();
+        Assert(fixture.DataStack.PopUl() == high && fixture.DataStack.PopUl() == low &&
+            fixture.McodePointer.GetMcodeIndex() == next, "wide literal reversed words or truncated its immediate");
+    }
+    foreach ((ushort opcode, ushort length, uint next) in new (ushort, ushort, uint)[] { (0x00A4, 3, 0x76), (0x00A5, 4, 0x76), (0x00A5, 0, 0x72) })
+    {
+        DispatchFixture fixture = CreateDispatcher(length, 0x4182, 0x4241, 0x0017);
+        fixture.Functions[opcode]();
+        Assert(fixture.DataStack.PopUl() == length && fixture.DataStack.PopUl() == 0x72 &&
+            fixture.McodePointer.GetMcodeIndex() == next, "string literal did not skip its exact padded length");
+        Assert(fixture.McodePointer.GetUb(0x72, length).SequenceEqual(new byte[] { 0x82, 0x41, 0x41, 0x42 }.Take(length)),
+            "string literal did not reference the original code bytes");
+    }
+}
+
+static void TestRemainingIntegerContracts()
+{
+    foreach ((ushort opcode, int delta, uint next) in new (ushort, int, uint)[]
+    {
+        (0x0101, 1, 0x70), (0x0102, 2, 0x70), (0x0103, -1, 0x70), (0x0104, -2, 0x70),
+        (0x0106, 0x12345678, 0x74), (0x0109, -0x12345678, 0x74)
+    })
+    foreach (uint initial in new[] { 0u, uint.MaxValue })
+    {
+        DispatchFixture fixture = CreateDispatcher(0x5678, 0x1234);
+        fixture.DataStack.PushUl(initial); fixture.DataStack.PushUl(0xABCDEF01);
+        fixture.Functions[opcode]();
+        Assert(fixture.DataStack.PopUl() == 0xABCDEF01 &&
+            fixture.DataStack.PopUl() == unchecked(initial + (uint)delta) &&
+            fixture.McodePointer.GetMcodeIndex() == next, "integer update changed the high word or immediate length");
+    }
+    foreach ((uint left, uint right) in new (uint, uint)[] { (uint.MaxValue, 2), (0, 0), (0x80000000, 1) })
+    foreach (ushort opcode in new ushort[] { 0x0107, 0x0110, 0x0114 })
+    {
+        DispatchFixture fixture = CreateDispatcher();
+        fixture.DataStack.PushUl(left); fixture.DataStack.PushUl(0xABCDEF01);
+        fixture.DataStack.PushUl(right); fixture.DataStack.PushUl(0x12345678);
+        fixture.Functions[opcode]();
+        uint result = opcode switch { 0x0107 => unchecked(left + right), 0x0110 => unchecked((int)left) < unchecked((int)right) ? 1u : 0u, _ => left == right ? 1u : 0u };
+        Assert(fixture.DataStack.PopUl() == (opcode == 0x0107 ? 0xABCDEF01u : 0u) &&
+            fixture.DataStack.PopUl() == result &&
+            fixture.DataStack.GetCurrentStackPointer() == fixture.InitialDataStackPointer, "binary integer operation used the wrong words or signedness");
+    }
+    foreach (ushort opcode in new ushort[] { 0x0122, 0x0123, 0x0124 })
+    {
+        DispatchFixture fixture = CreateDispatcher();
+        fixture.DataStack.PushUl(0x11112222); fixture.DataStack.PushUl(0x33334444);
+        fixture.DataStack.PushUl(0x55556666); fixture.DataStack.PushUl(0x77778888);
+        fixture.Functions[opcode]();
+        if (opcode != 0x0124)
+            Assert(fixture.DataStack.PopUl() == (opcode == 0x0122 ? 0x33334444u : 0x77778888u) &&
+                fixture.DataStack.PopUl() == (opcode == 0x0122 ? 0x11112222u : 0x55556666u),
+                "drop retained the wrong two-word value");
+        Assert(fixture.DataStack.GetCurrentStackPointer() == fixture.InitialDataStackPointer, "drop released the wrong number of values");
+    }
+}
+
+static void TestRemainingStringState()
+{
+    foreach (ushort opcode in new ushort[] { 0x015F, 0x0160 })
+    foreach (uint length in new[] { 0u, 1u, 7u })
+    {
+        DispatchFixture fixture = CreateDispatcher();
+        fixture.DataStack.PushUl(0x80000010); fixture.DataStack.PushUl(length);
+        fixture.Functions[opcode]();
+        uint expected = (opcode == 0x015F ? length == 0 : length != 0) ? 1u : 0u;
+        Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == expected &&
+            fixture.DataStack.GetCurrentStackPointer() == fixture.InitialDataStackPointer, "empty predicate did not replace its string descriptor");
+    }
+    DispatchFixture info = CreateDispatcher();
+    info.DataStack.PushUl(0x80000010); info.DataStack.PushUl(7);
+    info.Functions[0x00BE]();
+    Assert(info.DataStack.PopUl() == 0 && info.DataStack.PopUl() == 7 &&
+        info.DataStack.PopUl() == 0 && info.DataStack.PopUl() == 0x80000010, "descriptor decomposition reversed address and size");
+    info.DataStack.PushUl(0x80000010); info.DataStack.PushUl(0);
+    info.DataStack.PushUl(7); info.DataStack.PushUl(0xABCDEF01);
+    info.Functions[0x00BF]();
+    Assert(info.DataStack.PopUl() == 7 && info.DataStack.PopUl() == 0x80000010, "descriptor composition did not discard both high words");
+    foreach (uint address in new[] { 0u, 0x80000020u })
+    {
+        DispatchFixture fixture = CreateDispatcher();
+        fixture.DataStack.PushUl(address); fixture.DataStack.PushUl(3);
+        fixture.DataStack.PushUl(0x80000010); fixture.DataStack.PushUl(9);
+        fixture.Functions[0x0170]();
+        Assert(fixture.DataStack.PopUl() == (address == 0 ? 9u : 3u) &&
+            fixture.DataStack.PopUl() == (address == 0 ? 0x80000010u : address), "default storage replaced a non-null descriptor");
+    }
+    foreach (ushort opcode in new ushort[] { 0x0168, 0x016E })
+    {
+        DispatchFixture fixture = CreateDispatcher(3, 0);
+        var access = (AccessPointer)typeof(Dispatcher).GetField("ap", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(fixture.Dispatcher)!;
+        access.SetupDataArray(128); access.ResetDataIndex(16); access.SetUll(ulong.MaxValue);
+        if (opcode == 0x0168) { fixture.DataStack.PushUl(0x80000010); fixture.DataStack.PushUl(8); }
+        fixture.Functions[opcode]();
+        Assert(access.GetBytes(16, 8).SequenceEqual(opcode == 0x0168 ? new byte[8] : new byte[] { 32, 32, 32, 255, 255, 255, 255, 255 }) &&
+            fixture.DataStack.GetCurrentStackPointer() == fixture.InitialDataStackPointer &&
+            fixture.McodePointer.GetMcodeIndex() == (opcode == 0x0168 ? 0x70u : 0x74u), "string clear damaged neighbors or consumed the wrong immediate");
+    }
+    info.DataStack.PushUl(0x80000010); info.DataStack.PushUl(7);
+    info.DataStack.PushUl(12); info.DataStack.PushUl(0xFFFFFFFF);
+    info.Functions[0x01EC]();
+    Assert(info.DataStack.PopUl() == 12 && info.DataStack.PopUl() == 0x80000010, "size change replaced the address");
+    DispatchFixture display = CreateDispatcher();
+    display.McodePointer.WriteBytes(16, new byte[] { 0x41, 0x82, 0xA0, 0x42 });
+    display.DataStack.PushUl(16); display.DataStack.PushUl(4);
+    TextWriter original = Console.Out;
+    using var output = new StringWriter(CultureInfo.InvariantCulture);
+    try { Console.SetOut(output); display.Functions[0x00C1](); }
+    finally { Console.SetOut(original); }
+    Assert(output.ToString() == "A\u3042B" &&
+        display.DataStack.GetCurrentStackPointer() == display.InitialDataStackPointer, "display did not preserve Shift-JIS bytes and stack consumption");
+}
+
+static void TestRemainingOsContracts()
+{
+    DispatchFixture fixture = CreateDispatcher();
+    const string filename = "C:\\mind8\\\u691c\u8a3c.mco";
+    SetField(typeof(Dispatcher), fixture.Dispatcher, "mcodefilename", filename);
+    fixture.Functions[0x0261]();
+    Assert(fixture.DataStack.PopUl() == 0, "filename result has a nonzero size word");
+    uint address = fixture.DataStack.PopUl();
+    byte[] expected = System.Text.Encoding.GetEncoding("shift_jis").GetBytes(filename + '\0');
+    Assert(fixture.McodePointer.GetUb(address, (uint)expected.Length).SequenceEqual(expected) &&
+        fixture.DataStack.GetCurrentStackPointer() == fixture.InitialDataStackPointer, "filename did not return ASCIZ Shift-JIS");
+    foreach ((ushort opcode, uint value) in new (ushort, uint)[] { (0x0296, 0x8000), (0x0297, 0x4000) })
+    {
+        fixture.Functions[opcode]();
+        Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == value, "file mode constant has the wrong value or word order");
+    }
+    if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Owned CRT and security checks require Windows.");
+    [System.Runtime.InteropServices.DllImport("ucrtbase.dll", EntryPoint = "_wopen", CharSet = System.Runtime.InteropServices.CharSet.Unicode, CallingConvention = System.Runtime.InteropServices.CallingConvention.Cdecl)]
+    static extern int Open(string path, int flags, int mode);
+    [System.Runtime.InteropServices.DllImport("ucrtbase.dll", EntryPoint = "_close", CallingConvention = System.Runtime.InteropServices.CallingConvention.Cdecl)]
+    static extern int Close(int descriptor);
+    [System.Runtime.InteropServices.DllImport("ucrtbase.dll", EntryPoint = "_setmode", CallingConvention = System.Runtime.InteropServices.CallingConvention.Cdecl)]
+    static extern int SetMode(int descriptor, int mode);
+    string path = Path.Combine(Path.GetTempPath(), $"mind8-mode-{Guid.NewGuid():N}.tmp");
+    int descriptor = Open(path, 0x0100 | 0x0200 | 0x0002 | 0x8000, 0x0180);
+    Assert(descriptor >= 0, "could not create an owned CRT descriptor");
+    try
+    {
+        foreach (uint mode in new[] { 0x4000u, 0x8000u })
+        {
+            fixture.DataStack.PushUl((uint)descriptor); fixture.DataStack.PushUl(0);
+            fixture.DataStack.PushUl(mode); fixture.DataStack.PushUl(0);
+            fixture.Functions[0x0298]();
+            Assert(SetMode(descriptor, 0x8000) == mode &&
+                fixture.DataStack.GetCurrentStackPointer() == fixture.InitialDataStackPointer, "setmode did not change its owned descriptor");
+        }
+    }
+    finally { Assert(Close(descriptor) == 0, "owned CRT descriptor close failed"); File.Delete(path); }
+    [System.Runtime.InteropServices.DllImport("advapi32.dll")]
+    static extern uint GetSecurityInfo(IntPtr handle, uint type, uint requested, out IntPtr owner, out IntPtr group,
+        out IntPtr dacl, out IntPtr sacl, out IntPtr descriptor);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern IntPtr LocalFree(IntPtr memory);
+    [System.Runtime.InteropServices.DllImport("advapi32.dll")]
+    static extern bool GetSecurityDescriptorDacl(IntPtr descriptor, out bool present, out IntPtr dacl, out bool defaulted);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "CreateEventW")]
+    static extern IntPtr CreateDefaultEvent(IntPtr attributes, bool manualReset, bool initialState, IntPtr name);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern bool CloseHandle(IntPtr handle);
+    (bool Present, byte[]? Acl) ReadDacl(IntPtr handle)
+    {
+        uint error = GetSecurityInfo(handle, 6, 4, out _, out _, out _, out _, out IntPtr security);
+        Assert(error == 0, $"could not inspect owned event DACL: {error}");
+        try
+        {
+            Assert(GetSecurityDescriptorDacl(security, out bool present, out IntPtr dacl, out _),
+                "could not read the DACL presence flag");
+            if (dacl == IntPtr.Zero) return (present, null);
+            int size = unchecked((ushort)System.Runtime.InteropServices.Marshal.ReadInt16(dacl, 2));
+            Assert(size >= 8, "native event has an invalid ACL header");
+            byte[] bytes = new byte[size];
+            System.Runtime.InteropServices.Marshal.Copy(dacl, bytes, 0, size);
+            return (present, bytes);
+        }
+        finally { Assert(LocalFree(security) == IntPtr.Zero, "security descriptor release failed"); }
+    }
+    IntPtr defaultEvent = CreateDefaultEvent(IntPtr.Zero, false, false, IntPtr.Zero);
+    Assert(defaultEvent != IntPtr.Zero, "could not create a default-security control event");
+    (bool Present, byte[]? Acl) defaultDacl;
+    try { defaultDacl = ReadDacl(defaultEvent); }
+    finally { Assert(CloseHandle(defaultEvent), "default-security control event close failed"); }
+    var handles = (Dictionary<uint, IntPtr>)typeof(Dispatcher).GetField("nativeHandles", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .GetValue(fixture.Dispatcher)!;
+    foreach (ushort opcode in new ushort[] { 0x02CD, 0x02CE, 0x02CD, 0x02CE })
+    {
+        fixture.Functions[opcode]();
+        Assert(fixture.DataStack.GetCurrentStackPointer() == fixture.InitialDataStackPointer, "security mode changed the data stack");
+        fixture.Functions[0x02DD]();
+        Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 0, "anonymous event creation failed");
+        Assert(fixture.DataStack.PopUl() == 0, "event handle has a nonzero high word");
+        uint id = fixture.DataStack.PopUl();
+        try
+        {
+            var actual = ReadDacl(handles[id]);
+            if (opcode == 0x02CD)
+                Assert(actual.Present && actual.Acl is null, "low-security event did not have an explicit null DACL");
+            else
+                Assert(actual.Present == defaultDacl.Present &&
+                    (actual.Acl is null ? defaultDacl.Acl is null : defaultDacl.Acl is not null && actual.Acl.SequenceEqual(defaultDacl.Acl)),
+                    "high-security event did not use the OS default DACL");
+        }
+        finally
+        {
+            fixture.DataStack.PushUl(id); fixture.DataStack.PushUl(0); fixture.Functions[0x02CC]();
+            Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == 0, "owned event close failed");
+        }
+    }
+}
+
+static void TestPrivateConsole()
+{
+    if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Private console verification requires Windows.");
+    string executable = Environment.ProcessPath ?? throw new InvalidOperationException("The test executable path is unavailable.");
+    var start = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+    if (Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        start.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
+    start.ArgumentList.Add("--private-console");
+    using Process process = Process.Start(start) ?? throw new InvalidOperationException("Could not start the private console child.");
+    var output = process.StandardOutput.ReadToEndAsync();
+    var error = process.StandardError.ReadToEndAsync();
+    if (!process.WaitForExit(120000))
+    {
+        process.Kill(entireProcessTree: true);
+        process.WaitForExit();
+        throw new InvalidOperationException($"private console child {process.Id} did not exit within 120 seconds");
+    }
+    Assert(process.ExitCode == 0, $"private console verification failed: {error.GetAwaiter().GetResult()} {output.GetAwaiter().GetResult()}");
+}
+
+static void VerifyPrivateConsoleInput()
+{
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool AllocConsole();
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool FreeConsole();
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern IntPtr GetStdHandle(int id);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool SetStdHandle(int id, IntPtr handle);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr OpenConsoleInput(string name, uint access, uint share, IntPtr attributes, uint creation, uint flags, IntPtr template);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern bool CloseHandle(IntPtr handle);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool FlushConsoleInputBuffer(IntPtr input);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "WriteConsoleInputA", SetLastError = true)]
+    static extern bool WriteConsoleInput(IntPtr input, byte[] records, uint count, out uint written);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "PeekConsoleInputA", SetLastError = true)]
+    static extern bool PeekConsoleInput(IntPtr input, [System.Runtime.InteropServices.Out] byte[] records, uint count, out uint read);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetNumberOfConsoleInputEvents(IntPtr input, out uint count);
+    Assert(FreeConsole(), "could not detach the child from its inherited console");
+    Assert(AllocConsole(), $"could not allocate a private console: {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}");
+    IntPtr input = IntPtr.Zero;
+    try
+    {
+        input = OpenConsoleInput("CONIN$", 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+        Assert(input != IntPtr.Zero && input != new IntPtr(-1),
+            $"could not open private console input: {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}");
+        Assert(SetStdHandle(-10, input) && GetStdHandle(-10) == input, "could not set the child's private standard input");
+        Assert(FlushConsoleInputBuffer(input), $"could not clear the newly allocated private console: {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}");
+        DispatchFixture fixture = CreateDispatcher();
+        byte[] PeekKeys()
+        {
+            Assert(GetNumberOfConsoleInputEvents(input, out uint count), "could not count private console records");
+            if (count == 0) return [];
+            Assert(count <= 1024, "private console input exceeded the verification buffer");
+            byte[] records = new byte[checked((int)count * 20)];
+            Assert(PeekConsoleInput(input, records, count, out uint read), "could not peek private console records");
+            var keys = new List<byte>();
+            for (int i = 0; i < read; i++)
+            {
+                ReadOnlySpan<byte> record = records.AsSpan(i * 20, 20);
+                if (BinaryPrimitives.ReadUInt16LittleEndian(record) != 1) continue;
+                keys.Add(record[14]);
+                keys.Add(BinaryPrimitives.ReadInt32LittleEndian(record[4..]) == 0 ? (byte)0 : (byte)1);
+            }
+            return keys.ToArray();
+        }
+        void Check(int expected, int keyRecords)
+        {
+            byte[] before = PeekKeys();
+            byte[] expectedKeys = new byte[] { 65, 1, 65, 0, 13, 1 }.Take(keyRecords * 2).ToArray();
+            Assert(before.SequenceEqual(expectedKeys), "private console did not retain the enqueued key records");
+            fixture.Functions[0x02C4]();
+            Assert(fixture.DataStack.PopUl() == 0 && fixture.DataStack.PopUl() == unchecked((uint)expected),
+                "private console opcode returned the wrong key count");
+            Assert(PeekKeys().SequenceEqual(before), "console inspection consumed or altered the queued key records");
+        }
+        void Write(ushort type, bool down, byte character)
+        {
+            byte[] record = new byte[20];
+            BinaryPrimitives.WriteUInt16LittleEndian(record, type);
+            BinaryPrimitives.WriteInt32LittleEndian(record.AsSpan(4), down ? 1 : 0);
+            record[14] = character;
+            if (type == 1)
+            {
+                BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(8), 1);
+                BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(10), character);
+            }
+            else
+            {
+                BinaryPrimitives.WriteInt16LittleEndian(record.AsSpan(4), 80);
+                BinaryPrimitives.WriteInt16LittleEndian(record.AsSpan(6), 25);
+            }
+            Assert(WriteConsoleInput(input, record, 1, out uint written) && written == 1, "could not enqueue private console input");
+        }
+        Check(0, 0);
+        Write(1, true, 65); Check(1, 1);
+        Write(1, false, 65); Write(4, false, 0); Check(1, 2);
+        Write(1, true, 13); Check(-1, 3);
+    }
+    finally
+    {
+        try { if (input != IntPtr.Zero && input != new IntPtr(-1)) Assert(CloseHandle(input), "private console input close failed"); }
+        finally { Assert(FreeConsole(), "private console release failed"); }
+    }
 }
 
 static void TestGenericExit()
@@ -4257,6 +4889,337 @@ static void TestPipesAndDescriptors()
         "dup_fd did not report EBADF for a closed descriptor");
 }
 
+static void TestTypedWindowsApi()
+{
+    DispatchFixture fixture = CreateDispatcher();
+    fixture.DataStack.SetupStackArray(256);
+    void PushQuad(uint value) { fixture.DataStack.PushUl(value); fixture.DataStack.PushUl(0); }
+    uint PopQuad()
+    {
+        Assert(fixture.DataStack.PopUl() == 0, "API result has a nonzero high word");
+        return fixture.DataStack.PopUl();
+    }
+
+    if (!OperatingSystem.IsWindows())
+    {
+        bool unsupported = false;
+        try { fixture.Functions[0x02BA](); }
+        catch (PlatformNotSupportedException) { unsupported = true; }
+        Assert(unsupported, "API call did not report its unsupported platform");
+        return;
+    }
+    uint String(string value) =>
+        fixture.McodePointer.AppendBytes([.. System.Text.Encoding.ASCII.GetBytes(value), 0]);
+    var modules = (Dictionary<uint, IntPtr>)typeof(Dispatcher)
+        .GetField("nativeModules", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .GetValue(fixture.Dispatcher)!;
+    var handles = (Dictionary<uint, IntPtr>)typeof(Dispatcher)
+        .GetField("nativeHandles", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .GetValue(fixture.Dispatcher)!;
+    try
+    {
+        PushQuad(String("kernel32.dll")); fixture.Functions[0x02B7]();
+        uint module = PopQuad();
+        uint Function(string name)
+        {
+            PushQuad(String(name)); PushQuad(module); fixture.Functions[0x02B8]();
+            uint id = PopQuad();
+            Assert(id != 0, $"missing test export {name}");
+            return id;
+        }
+
+        uint processId = Function("GetCurrentProcessId");
+        PushQuad(processId); fixture.Functions[0x02BA]();
+        Assert(PopQuad() == (uint)Environment.ProcessId, "API0 returned the wrong process ID");
+
+        uint windowsDirectory = Function("GetWindowsDirectoryA");
+        uint systemDirectory = Function("GetSystemDirectoryA");
+        uint buffer = fixture.McodePointer.AppendBytes(new byte[1025]);
+        foreach (uint function in new[] { windowsDirectory, systemDirectory })
+        {
+            PushQuad(buffer); PushQuad(1024); PushQuad(function); fixture.Functions[0x02BC]();
+            uint length = PopQuad();
+            Assert(length > 0 && length < 1024, "directory API returned an invalid length");
+            byte[] path = fixture.McodePointer.GetUb(buffer, length + 1);
+            Assert(path[^1] == 0 && path[0] != 0, "directory API did not write an ASCIZ path");
+            byte nextByte = path[1];
+            PushQuad(buffer); PushQuad(1); PushQuad(function); fixture.Functions[0x02BC]();
+            Assert(PopQuad() > 1, "directory API did not report its required buffer length");
+            Assert(fixture.McodePointer.GetUb(buffer + 1, 1)[0] == nextByte, "directory API overran its buffer");
+        }
+
+        PushQuad(buffer); PushQuad(1024); PushQuad(windowsDirectory); fixture.Functions[0x02BC]();
+        _ = PopQuad();
+        uint attributes = Function("GetFileAttributesA");
+        PushQuad(buffer); PushQuad(attributes); fixture.Functions[0x02BB]();
+        uint flags = PopQuad();
+        Assert(flags != uint.MaxValue && (flags & 0x10) != 0, "API1 did not return directory attributes");
+
+        uint mulDiv = Function("MulDiv");
+        PushQuad(unchecked((uint)-3)); PushQuad(7); PushQuad(2); PushQuad(mulDiv);
+        fixture.Functions[0x02BD]();
+        Assert(unchecked((int)PopQuad()) == -11, "API3 did not preserve signed arguments and rounding");
+        uint environment = Function("GetEnvironmentVariableA");
+        PushQuad(String("SystemRoot")); PushQuad(buffer); PushQuad(1024); PushQuad(environment);
+        fixture.Functions[0x02BD]();
+        uint environmentLength = PopQuad();
+        Assert(environmentLength > 0 && environmentLength < 1024 &&
+            fixture.McodePointer.GetUb(buffer + environmentLength, 1)[0] == 0,
+            "API3 did not write the environment variable");
+
+        PushQuad(buffer); PushQuad(1024); PushQuad(windowsDirectory); fixture.Functions[0x02BC]();
+        _ = PopQuad();
+        uint tempName = Function("GetTempFileNameA");
+        uint output = fixture.McodePointer.AppendBytes(new byte[260]);
+        PushQuad(buffer); PushQuad(String("m8")); PushQuad(0x1234); PushQuad(output); PushQuad(tempName);
+        fixture.Functions[0x02BE]();
+        Assert(PopQuad() == 0x1234 && fixture.McodePointer.GetUb(output, 1)[0] != 0,
+            "API4 did not generate the requested temporary filename");
+
+        PushQuad(1024); fixture.Functions[0x02CF]();
+        Assert(PopQuad() == 0, "API5 test pipe creation failed");
+        uint readPipe = PopQuad(), writePipe = PopQuad();
+        uint payload = fixture.McodePointer.AppendBytes([1, 2, 3]);
+        fixture.DataStack.PushUl(payload); fixture.DataStack.PushUl(3); PushQuad(writePipe);
+        fixture.Functions[0x02CA]();
+        Assert(PopQuad() == 0, "API5 test pipe write failed");
+        uint readFile = Function("ReadFile");
+        uint readCount = fixture.McodePointer.AppendBytes(new byte[4]);
+        PushQuad(readPipe); PushQuad(output); PushQuad(3); PushQuad(readCount); PushQuad(0); PushQuad(readFile);
+        fixture.Functions[0x02BF]();
+        Assert(PopQuad() == 1 && fixture.McodePointer.GetUb(output, 3).SequenceEqual(new byte[] { 1, 2, 3 }) &&
+            System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(fixture.McodePointer.GetUb(readCount, 4)) == 3,
+            "API5 did not read the pipe and write the byte count");
+        PushQuad(readPipe); fixture.Functions[0x02CC](); Assert(PopQuad() == 0, "API5 read pipe close failed");
+        PushQuad(writePipe); fixture.Functions[0x02CC](); Assert(PopQuad() == 0, "API5 write pipe close failed");
+
+        uint utf8 = fixture.McodePointer.AppendBytes([0x41, 0xE3, 0x81, 0x82, 0]);
+        uint wide = fixture.McodePointer.AppendBytes(new byte[32]);
+        uint multiByte = Function("MultiByteToWideChar");
+        PushQuad(65001); PushQuad(0); PushQuad(utf8); PushQuad(uint.MaxValue);
+        PushQuad(wide); PushQuad(16); PushQuad(multiByte); fixture.Functions[0x02C0]();
+        Assert(PopQuad() == 3 && fixture.McodePointer.GetUb(wide, 6).SequenceEqual(new byte[] { 65, 0, 0x42, 0x30, 0, 0 }),
+            "API6 did not convert UTF-8 including its terminator");
+
+        uint date = fixture.McodePointer.AppendBytes([0xE8, 0x07, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        uint format = fixture.McodePointer.AppendBytes(System.Text.Encoding.Unicode.GetBytes("yyyy-MM-dd\0"));
+        uint formatted = fixture.McodePointer.AppendBytes(new byte[64]);
+        uint dateFormat = Function("GetDateFormatEx");
+        PushQuad(0); PushQuad(0); PushQuad(date); PushQuad(format);
+        PushQuad(formatted); PushQuad(32); PushQuad(0); PushQuad(dateFormat); fixture.Functions[0x02C1]();
+        Assert(PopQuad() == 11 &&
+            System.Text.Encoding.Unicode.GetString(fixture.McodePointer.GetUb(formatted, 22)) == "2024-01-02\0",
+            "API7 did not format the supplied date");
+
+        uint toUtf8 = Function("WideCharToMultiByte");
+        PushQuad(65001); PushQuad(0); PushQuad(wide); PushQuad(uint.MaxValue);
+        PushQuad(output); PushQuad(16); PushQuad(0); PushQuad(0); PushQuad(toUtf8); fixture.Functions[0x02C2]();
+        Assert(PopQuad() == 5 && fixture.McodePointer.GetUb(output, 5).SequenceEqual(new byte[] { 0x41, 0xE3, 0x81, 0x82, 0 }),
+            "API8 did not convert UTF-16 including its terminator");
+
+        uint inputText = fixture.McodePointer.AppendBytes(System.Text.Encoding.Unicode.GetBytes("aBc"));
+        uint mapped = fixture.McodePointer.AppendBytes(new byte[8]);
+        uint mapString = Function("LCMapStringEx");
+        PushQuad(0); PushQuad(0x200); PushQuad(inputText); PushQuad(3);
+        PushQuad(mapped); PushQuad(4); PushQuad(0); PushQuad(0); PushQuad(0); PushQuad(mapString);
+        fixture.Functions[0x02C3]();
+        Assert(PopQuad() == 3 && System.Text.Encoding.Unicode.GetString(fixture.McodePointer.GetUb(mapped, 6)) == "ABC",
+            "API9 did not uppercase the supplied UTF-16 string");
+        PushQuad(0); PushQuad(0x400); PushQuad(inputText); PushQuad(3);
+        PushQuad(mapped); PushQuad(4); PushQuad(0); PushQuad(0); PushQuad(0); PushQuad(mapString);
+        bool rejectedOptions = false;
+        try { fixture.Functions[0x02C3](); }
+        catch (NotSupportedException) { rejectedOptions = true; }
+        Assert(rejectedOptions, "API9 accepted unsupported sort-key mapping");
+
+        uint unknown = Function("GetComputerNameA");
+        PushQuad(unknown);
+        bool rejected = false;
+        try { fixture.Functions[0x02BA](); }
+        catch (NotSupportedException) { rejected = true; }
+        Assert(rejected, "unknown API signature was not rejected");
+        PushQuad(processId);
+        rejected = false;
+        try { fixture.Functions[0x02BC](); }
+        catch (NotSupportedException) { rejected = true; }
+        Assert(rejected, "incorrect argument count was not rejected");
+        PushQuad(module); fixture.Functions[0x02B9]();
+        Assert(PopQuad() != 0, "module release failed");
+        PushQuad(processId);
+        rejected = false;
+        try { fixture.Functions[0x02BA](); }
+        catch (InvalidOperationException) { rejected = true; }
+        Assert(rejected, "released function was accepted");
+    }
+    finally
+    {
+        foreach (uint id in handles.Keys.ToArray())
+        {
+            PushQuad(id); fixture.Functions[0x02CC](); _ = PopQuad();
+        }
+        foreach (uint id in modules.Keys.ToArray())
+        {
+            PushQuad(id); fixture.Functions[0x02B9](); _ = PopQuad();
+        }
+    }
+}
+
+static void TestWindowsModuleLoading()
+{
+    DispatchFixture fixture = CreateDispatcher();
+    void PushQuad(uint value) { fixture.DataStack.PushUl(value); fixture.DataStack.PushUl(0); }
+    uint PopQuad()
+    {
+        Assert(fixture.DataStack.PopUl() == 0, "module result has a nonzero high word");
+        return fixture.DataStack.PopUl();
+    }
+
+    if (!OperatingSystem.IsWindows())
+    {
+        bool unsupported = false;
+        try { fixture.Functions[0x02B7](); }
+        catch (PlatformNotSupportedException) { unsupported = true; }
+        Assert(unsupported, "module loading did not report its unsupported platform");
+        return;
+    }
+    uint String(string value) =>
+        fixture.McodePointer.AppendBytes([.. System.Text.Encoding.ASCII.GetBytes(value), 0]);
+    var modules = (Dictionary<uint, IntPtr>)typeof(Dispatcher)
+        .GetField("nativeModules", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .GetValue(fixture.Dispatcher)!;
+    var functions = (Dictionary<uint, (IntPtr Function, IntPtr Module, string Name)>)typeof(Dispatcher)
+        .GetField("nativeFunctions", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .GetValue(fixture.Dispatcher)!;
+    try
+    {
+        uint library = String("kernel32.dll"), functionName = String("GetCurrentProcessId");
+        uint missingLibrary = String("mind8-no-such-module-914289.dll");
+        uint missingFunction = String("mind8_no_such_export_914289");
+        PushQuad(missingLibrary); fixture.Functions[0x02B7]();
+        Assert(PopQuad() == 0, "missing library did not return zero");
+        PushQuad(library); fixture.Functions[0x02B7]();
+        uint firstModule = PopQuad();
+        Assert(firstModule != 0, "module load failed");
+        PushQuad(library); fixture.Functions[0x02B7]();
+        uint secondModule = PopQuad();
+        Assert(secondModule != 0 && secondModule != firstModule, "module references are not distinct");
+        PushQuad(functionName); PushQuad(firstModule); fixture.Functions[0x02B8]();
+        uint function = PopQuad();
+        Assert(functions.ContainsKey(function), "function lookup failed");
+        PushQuad(missingFunction); PushQuad(firstModule); fixture.Functions[0x02B8]();
+        Assert(PopQuad() == 0, "missing export did not return zero");
+        PushQuad(firstModule); fixture.Functions[0x02B9]();
+        Assert(PopQuad() == 1 && functions.ContainsKey(function), "remaining module reference was lost");
+        PushQuad(secondModule); fixture.Functions[0x02B9]();
+        Assert(PopQuad() == 1 && !functions.ContainsKey(function), "function survived last module release");
+        PushQuad(firstModule); fixture.Functions[0x02B9]();
+        Assert(PopQuad() == 0, "released module was accepted");
+        PushQuad(missingLibrary); PushQuad(functionName); fixture.Functions[0x02B6]();
+        Assert(PopQuad() == 0, "combined load did not report missing library");
+        PushQuad(library); PushQuad(missingFunction); fixture.Functions[0x02B6]();
+        Assert(PopQuad() == 1, "combined load did not report missing export");
+        PushQuad(library); PushQuad(functionName); fixture.Functions[0x02B6]();
+        Assert(functions.ContainsKey(PopQuad()), "combined load did not return an export");
+    }
+    finally
+    {
+        foreach (uint id in modules.Keys.ToArray())
+        {
+            PushQuad(id); fixture.Functions[0x02B9](); _ = PopQuad();
+        }
+    }
+}
+
+static void TestWindowsFileMapping()
+{
+    DispatchFixture fixture = CreateDispatcher();
+    void PushQuad(uint value) { fixture.DataStack.PushUl(value); fixture.DataStack.PushUl(0); }
+    uint PopQuad()
+    {
+        Assert(fixture.DataStack.PopUl() == 0, "mapping result has a nonzero high word");
+        return fixture.DataStack.PopUl();
+    }
+
+    if (!OperatingSystem.IsWindows())
+    {
+        bool unsupported = false;
+        try { fixture.Functions[0x02D8](); }
+        catch (PlatformNotSupportedException) { unsupported = true; }
+        Assert(unsupported, "file mapping did not report its unsupported platform");
+        return;
+    }
+    var handles = (Dictionary<uint, IntPtr>)typeof(Dispatcher)
+        .GetField("nativeHandles", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .GetValue(fixture.Dispatcher)!;
+    var views = new List<uint>();
+    string path = Path.Combine(Path.GetTempPath(), $"mind8-map-{Guid.NewGuid():N}.tmp");
+    try
+    {
+        uint filename = fixture.McodePointer.AppendBytes(
+            [.. System.Text.Encoding.GetEncoding("shift_jis").GetBytes(path), 0]);
+        uint name = fixture.McodePointer.AppendBytes(
+            [.. System.Text.Encoding.ASCII.GetBytes($"mind8-map-{Guid.NewGuid():N}"), 0]);
+        PushQuad(filename); PushQuad(1); fixture.Functions[0x02D7]();
+        Assert(PopQuad() == 0, "mapped file creation failed");
+        uint file = PopQuad();
+        PushQuad(file); PushQuad(4096); PushQuad(name); fixture.Functions[0x02D8]();
+        Assert(PopQuad() == 0, "file mapping creation failed");
+        uint mapping = PopQuad();
+        PushQuad(file); PushQuad(4096); PushQuad(name); fixture.Functions[0x02D8]();
+        Assert(PopQuad() == 183 && PopQuad() == 0, "duplicate mapping was accepted");
+        PushQuad(name); fixture.Functions[0x02D9]();
+        Assert(PopQuad() == 0, "mapping open failed");
+        uint opened = PopQuad();
+        uint Map(uint handle)
+        {
+            PushQuad(handle); fixture.Functions[0x02DA]();
+            Assert(PopQuad() == 0, "map view failed");
+            uint result = PopQuad();
+            views.Add(result);
+            return result;
+        }
+        uint first = Map(mapping), second = Map(opened);
+        fixture.McodePointer.WriteBytes(first + 3, [0x12, 0x34, 0x56]);
+        Assert(fixture.McodePointer.GetUb(second + 3, 3).SequenceEqual(new byte[] { 0x12, 0x34, 0x56 }),
+            "mapped views did not share written bytes");
+        fixture.McodePointer.ClearBytes(second + 4, 1);
+        Assert(fixture.McodePointer.GetUb(first + 3, 3).SequenceEqual(new byte[] { 0x12, 0, 0x56 }),
+            "mapped clear was not reflected in the other view");
+        PushQuad(mapping); fixture.Functions[0x02CC]();
+        Assert(PopQuad() == 0, "mapping handle close failed");
+        Assert(fixture.McodePointer.GetUb(first + 3, 1)[0] == 0x12,
+            "closing mapping handle invalidated an active view");
+        foreach (uint address in views.ToArray())
+        {
+            PushQuad(address); fixture.Functions[0x02DB]();
+            Assert(PopQuad() == 0, "unmap failed");
+            views.Remove(address);
+        }
+        bool rejected = false;
+        try { fixture.McodePointer.GetUb(first, 1); }
+        catch (ArgumentOutOfRangeException) { rejected = true; }
+        Assert(rejected, "unmapped address remained readable");
+        PushQuad(first); fixture.Functions[0x02DB]();
+        Assert(PopQuad() == 487, "invalid view was accepted");
+        PushQuad(opened); fixture.Functions[0x02CC](); Assert(PopQuad() == 0, "open mapping close failed");
+        PushQuad(file); fixture.Functions[0x02CC](); Assert(PopQuad() == 0, "mapped file close failed");
+        Assert(File.ReadAllBytes(path).AsSpan(3, 3).SequenceEqual(new byte[] { 0x12, 0, 0x56 }),
+            "mapped changes were not persisted in the file");
+    }
+    finally
+    {
+        foreach (uint address in views)
+        {
+            PushQuad(address); fixture.Functions[0x02DB](); _ = PopQuad();
+        }
+        foreach (uint id in handles.Keys.ToArray())
+        {
+            PushQuad(id); fixture.Functions[0x02CC](); _ = PopQuad();
+        }
+        if (File.Exists(path)) File.Delete(path);
+    }
+}
+
 static void TestConsoleInputCounting()
 {
     Type recordType = typeof(Dispatcher).GetNestedType("NativeConsoleInputRecord", BindingFlags.NonPublic)!;
@@ -5263,8 +6226,9 @@ static void TestFloatingVariableOpcodes()
         Console.SetOut(original);
     }
     Assert(PopFloat(fixture.DataStack) == 12.5, "test float opcode did not restore its 64-bit value");
-    Assert(output.ToString().Contains("12.50000", StringComparison.Ordinal),
-        "test float opcode did not report the decimal value");
+    Assert(output.ToString() == string.Join(Environment.NewLine,
+        "pop fvalした", "fval(小数表記)=12.50000", "fval(16進表記)=4029000000000000", "push fvalして再度戻す", ""),
+        "test float opcode output differs from the C diagnostic format");
 
     fixture = CreateDispatcher();
     fixture.DataStack.PushUl(0x11223344);
@@ -5282,8 +6246,9 @@ static void TestFloatingVariableOpcodes()
     }
     Assert(fixture.DataStack.PopUl() == 0x55667788 && fixture.DataStack.PopUl() == 0x3344,
         "test quad opcode did not preserve the C helper's 64-bit stack layout");
-    Assert(quadOutput.ToString().Contains("5566778811223344", StringComparison.Ordinal),
-        "test quad opcode did not report the 64-bit value");
+    Assert(quadOutput.ToString() == string.Join(Environment.NewLine,
+        "pop qvalした", "qval(16進表記)=5566778811223344", "push qvalして再度戻す", ""),
+        "test quad opcode output differs from the C diagnostic format");
 }
 
 static void TestFloatingConstantsAndStackInfo()

@@ -1163,9 +1163,16 @@ namespace Mind8Kernel
             foreach (Socket socket in sockets.Values)
                 socket.Dispose();
             sockets.Clear();
+            foreach (uint address in mp.MappedViewAddresses)
+            {
+                if (!mp.TryGetMappedView(address, out IntPtr pointer) || !UnmapNativeView(pointer))
+                    throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+                mp.RemoveMappedView(address);
+            }
             foreach (IntPtr handle in nativeHandles.Values)
                 CloseNativeHandle(handle);
             nativeHandles.Clear();
+            DisposeNativeModules();
             foreach (IEnumerator<FileSystemInfo> enumerator in openDirectories.Values)
                 enumerator.Dispose();
             openDirectories.Clear();

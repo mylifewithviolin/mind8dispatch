@@ -64,7 +64,7 @@ public partial class Dispatcher
     }
 
     private uint AccessAddress =>
-        (ap.Stack == dtp ? DataStackAddressBit : ap.Stack == rtp ? ReturnStackAddressBit
+        ap.IsNull ? 0 : (ap.Stack == dtp ? DataStackAddressBit : ap.Stack == rtp ? ReturnStackAddressBit
             : ap.Code is not null ? 0u : DataAddressBit) | ap.Address;
 
     private void PointAddress(uint address)

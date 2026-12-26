@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("McodeLoaderTests")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+39c1bf17ce963c28f9fda5d1ace8df83d495687f")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+1bef09618ccaee1a5f3d989ce238ef1fd8f9ea7d")]
 [assembly: System.Reflection.AssemblyProductAttribute("McodeLoaderTests")]
 [assembly: System.Reflection.AssemblyTitleAttribute("McodeLoaderTests")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

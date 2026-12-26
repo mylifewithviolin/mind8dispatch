@@ -233,7 +233,8 @@ namespace Mind8Kernel
 			// #define  WRITE_Q(i,f)         WRITE_L_OF_Q(i),WRITE_F_OF_Q(f)
 			uint fraction2=dtp.PopUl();
 			uint int2 = dtp.PopUl();
-			dtp.SetSl2var((int)fraction2,(int)int2);
+			dtp.SetUl(fraction2);
+			dtp.SetUlOffset(int2, 1);
 
 		}
 
