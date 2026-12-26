@@ -88,24 +88,24 @@ dotnet .\bin\Debug\net8.0\mind8dispatch.dll .\tests\fixtures\insertsort.mco
 
 | 分類 | 件数 | 全743件に対する割合 |
 | --- | ---: | ---: |
-| 未実装 | **453** | 60.97% |
-| 実装済未検証 | **137** | 18.44% |
-| 実装済検証済 | **153** | 20.59% |
+| 未実装 | **59** | 7.94% |
+| 実装済未検証 | **160** | 21.53% |
+| 実装済検証済 | **524** | 70.52% |
 | 合計 | **743** | 100.00% |
 
-登録状況の別集計: **登録なし453件 + 登録あり290件 = 743件**。
-登録あり290件の内訳: **実装済未検証137件 + 実装済検証済153件**。15件あった登録済み例外スタブはすべて実処理へ置き換えた。
-未実装は **登録なし453件**。登録数だけを実装数として扱わず、実処理の有無で分類する。
+登録状況の別集計: **登録なし59件 + 登録あり684件 = 743件**。
+登録あり684件の内訳: **実装済未検証160件 + 実装済検証済524件**。15件あった登録済み例外スタブはすべて実処理へ置き換えた。
+未実装は **登録なし59件**。登録数だけを実装数として扱わず、実処理の有無で分類する。
 
-検証済み153件は成功した命令単位の期待値照合で重複排除した件数であり、テスト件数73件とは異なる。最新の回帰テストでは全73件と5つのfixtureが成功した。
+検証済み524件は成功した命令単位の期待値照合で重複排除した件数であり、テスト件数129件とは異なる。最新の回帰テストでは129件と5つのfixtureが成功した。
 5サンプルの完走だけを理由に、通過命令すべてを検証済みへ昇格させていない。
 割合の表示は小数第2位に丸めている。
 
 | 命令番号帯 | 未実装 | 実装済未検証 | 実装済検証済 | 合計 |
 | --- | ---: | ---: | ---: | ---: |
-| 0x0010〜0x00FF | 12 | 112 | 116 | 240 |
-| 0x0100〜0x01FF | 204 | 18 | 34 | 256 |
-| 0x0200〜0x02F6 | 237 | 7 | 3 | 247 |
+| 0x0010〜0x00FF | 0 | 112 | 128 | 240 |
+| 0x0100〜0x01FF | 0 | 18 | 238 | 256 |
+| 0x0200〜0x02F6 | 59 | 30 | 158 | 247 |
 
 ### 3.1 区切り1で実装した既存スタブ15件
 
@@ -927,17 +927,17 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | `0x0296` | `c_O_BINARY` | [BinaryMode](../CsFunctions3ker.cs#L17) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
 | `0x0297` | `c_O_TEXT` | [TextMode](../CsFunctions3ker.cs#L21) | 実装済未検証 | 命令単位の期待値照合なし |
 | `0x0298` | `c_setmode` | [SetFileMode](../CsFunctions3ker.cs#L28) | 実装済未検証 | 命令単位の期待値照合なし。hello/variables通過のみ |
-| `0x0299` | `c_chmod` | — | 未実装 | 未登録 |
-| `0x029A` | `c_CLOCKS_PER_SEC` | — | 未実装 | 未登録 |
-| `0x029B` | `c_clock` | — | 未実装 | 未登録 |
-| `0x029C` | `c_sleep` | — | 未実装 | 未登録 |
-| `0x029D` | `openPipes` | — | 未実装 | 未登録 |
-| `0x029E` | `dup_fd` | — | 未実装 | 未登録 |
-| `0x029F` | `dup_fd2` | — | 未実装 | 未登録 |
-| `0x02A0` | `get_process_id` | — | 未実装 | 未登録 |
-| `0x02A1` | `c_wait` | — | 未実装 | 未登録 |
-| `0x02A2` | `c_STILL_ACTIVE` | — | 未実装 | 未登録 |
-| `0x02A3` | `c_procstatus_2` | — | 未実装 | 未登録 |
+| `0x0299` | `c_chmod` | [C_chmod](../CsFunctions3ker.cs#L227) | 実装済検証済 | [chmod test](../tests/Program.cs#L3597) |
+| `0x029A` | `c_CLOCKS_PER_SEC` | [C_CLOCKS_PER_SEC](../CsFunctions3ker.cs#L196) | 実装済検証済 | [CPU clock/sleep test](../tests/Program.cs#L3562) |
+| `0x029B` | `c_clock` | [C_clock](../CsFunctions3ker.cs#L198) | 実装済検証済 | [CPU clock/sleep test](../tests/Program.cs#L3562) |
+| `0x029C` | `c_sleep` | [C_sleep](../CsFunctions3ker.cs#L204) | 実装済検証済 | [CPU clock/sleep test](../tests/Program.cs#L3562) |
+| `0x029D` | `openPipes` | [openPipes](../CsFunctions3ker.cs#L701) | 実装済検証済 | [pipe/descriptor test](../tests/Program.cs#L4119) |
+| `0x029E` | `dup_fd` | [dup_fd](../CsFunctions3ker.cs#L785) | 実装済検証済 | [pipe/descriptor test](../tests/Program.cs#L4119) |
+| `0x029F` | `dup_fd2` | [dup_fd2](../CsFunctions3ker.cs#L813) | 実装済検証済 | [pipe/descriptor test](../tests/Program.cs#L4119) |
+| `0x02A0` | `get_process_id` | [get_process_id](../CsFunctions3ker.cs) | 実装済検証済 | [process ID/wait test](../tests/Program.cs) |
+| `0x02A1` | `c_wait` | [C_wait](../CsFunctions3ker.cs) | 実装済検証済 | [process ID/wait test](../tests/Program.cs) |
+| `0x02A2` | `c_STILL_ACTIVE` | [C_STILL_ACTIVE](../CsFunctions3ker.cs#L251) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
+| `0x02A3` | `c_procstatus_2` | — | 未実装 | CreateProcessハンドル対応と合わせて実装予定 |
 | `0x02A4` | `c_WSAStartup` | — | 未実装 | 未登録 |
 | `0x02A5` | `c_WSACleanup` | — | 未実装 | 未登録 |
 | `0x02A6` | `c_gethostbyname` | — | 未実装 | 未登録 |
@@ -982,12 +982,12 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | `0x02CD` | `lowSecurityMode` | [LowSecurityMode](../CsFunctions3ker.cs#L9) | 実装済未検証 | 状態切替えのみ。OS操作の検証ではない |
 | `0x02CE` | `hiSecurityMode` | [HighSecurityMode](../CsFunctions3ker.cs#L10) | 実装済未検証 | 状態切替えのみ。OS操作の検証ではない |
 | `0x02CF` | `c_createAnonymousPipe` | — | 未実装 | 未登録 |
-| `0x02D0` | `c_CREATE_NEW_CONSOLE` | — | 未実装 | 未登録 |
-| `0x02D1` | `c_DETACHED_PROCESS` | — | 未実装 | 未登録 |
-| `0x02D2` | `c_HIGH_PRIORITY_CLASS` | — | 未実装 | 未登録 |
-| `0x02D3` | `c_IDLE_PRIORITY_CLASS` | — | 未実装 | 未登録 |
-| `0x02D4` | `c_NORMAL_PRIORITY_CLASS` | — | 未実装 | 未登録 |
-| `0x02D5` | `c_REALTIME_PRIORITY_CLASS` | — | 未実装 | 未登録 |
+| `0x02D0` | `c_CREATE_NEW_CONSOLE` | [C_CREATE_NEW_CONSOLE](../CsFunctions3ker.cs#L252) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
+| `0x02D1` | `c_DETACHED_PROCESS` | [C_DETACHED_PROCESS](../CsFunctions3ker.cs#L253) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
+| `0x02D2` | `c_HIGH_PRIORITY_CLASS` | [C_HIGH_PRIORITY_CLASS](../CsFunctions3ker.cs#L254) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
+| `0x02D3` | `c_IDLE_PRIORITY_CLASS` | [C_IDLE_PRIORITY_CLASS](../CsFunctions3ker.cs#L255) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
+| `0x02D4` | `c_NORMAL_PRIORITY_CLASS` | [C_NORMAL_PRIORITY_CLASS](../CsFunctions3ker.cs#L256) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
+| `0x02D5` | `c_REALTIME_PRIORITY_CLASS` | [C_REALTIME_PRIORITY_CLASS](../CsFunctions3ker.cs#L257) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
 | `0x02D6` | `c_CreateProcess` | — | 未実装 | 未登録 |
 | `0x02D7` | `c_CreateFile` | — | 未実装 | 未登録 |
 | `0x02D8` | `c_CreateFileMapping` | — | 未実装 | 未登録 |
@@ -1004,20 +1004,20 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | `0x02E3` | `c_ReleaseMutex` | — | 未実装 | 未登録 |
 | `0x02E4` | `c_WaitForSingleObject` | — | 未実装 | 未登録 |
 | `0x02E5` | `c_WaitForMultipleObject` | — | 未実装 | 未登録 |
-| `0x02E6` | `c_INFINITE` | — | 未実装 | 未登録 |
-| `0x02E7` | `c_WAIT_OBJECT_0` | — | 未実装 | 未登録 |
-| `0x02E8` | `c_WAIT_ABANDONED_0` | — | 未実装 | 未登録 |
-| `0x02E9` | `c_WAIT_TIMEOUT` | — | 未実装 | 未登録 |
-| `0x02EA` | `c_HKEY_CLASSES_ROOT` | — | 未実装 | 未登録 |
-| `0x02EB` | `c_HKEY_CURRENT_USER` | — | 未実装 | 未登録 |
-| `0x02EC` | `c_HKEY_LOCAL_MACHINE` | — | 未実装 | 未登録 |
-| `0x02ED` | `c_HKEY_USERS` | — | 未実装 | 未登録 |
-| `0x02EE` | `c_get_registry_value` | — | 未実装 | 未登録 |
-| `0x02EF` | `famari` | — | 未実装 | 未登録 |
-| `0x02F0` | `other_dummy_02` | — | 未実装 | 未登録（正規表の予約ダミー） |
-| `0x02F1` | `other_dummy_03` | — | 未実装 | 未登録（正規表の予約ダミー） |
-| `0x02F2` | `other_dummy_04` | — | 未実装 | 未登録（正規表の予約ダミー） |
-| `0x02F3` | `other_dummy_05` | — | 未実装 | 未登録（正規表の予約ダミー） |
-| `0x02F4` | `other_dummy_06` | — | 未実装 | 未登録（正規表の予約ダミー） |
-| `0x02F5` | `other_dummy_07` | — | 未実装 | 未登録（正規表の予約ダミー） |
-| `0x02F6` | `other_dummy_08` | — | 未実装 | 未登録（正規表の予約ダミー） |
+| `0x02E6` | `c_INFINITE` | [C_INFINITE](../CsFunctions3ker.cs#L258) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
+| `0x02E7` | `c_WAIT_OBJECT_0` | [C_WAIT_OBJECT_0](../CsFunctions3ker.cs#L259) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
+| `0x02E8` | `c_WAIT_ABANDONED_0` | [C_WAIT_ABANDONED_0](../CsFunctions3ker.cs#L260) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
+| `0x02E9` | `c_WAIT_TIMEOUT` | [C_WAIT_TIMEOUT](../CsFunctions3ker.cs#L261) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
+| `0x02EA` | `c_HKEY_CLASSES_ROOT` | [C_HKEY_CLASSES_ROOT](../CsFunctions3ker.cs#L262) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
+| `0x02EB` | `c_HKEY_CURRENT_USER` | [C_HKEY_CURRENT_USER](../CsFunctions3ker.cs#L263) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
+| `0x02EC` | `c_HKEY_LOCAL_MACHINE` | [C_HKEY_LOCAL_MACHINE](../CsFunctions3ker.cs#L264) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
+| `0x02ED` | `c_HKEY_USERS` | [C_HKEY_USERS](../CsFunctions3ker.cs#L265) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
+| `0x02EE` | `c_get_registry_value` | [C_get_registry_value](../CsFunctions3ker.cs#L267) | 実装済未検証 | [registry test](../tests/Program.cs#L3652) |
+| `0x02EF` | `famari` | [famari](../CsFunctions3ker.cs#L336) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
+| `0x02F0` | `other_dummy_02` | [other_dummy_02](../CsFunctions3ker.cs#L343) | 実装済未検証 | 正規Cの空関数。tail opcode test未確認 |
+| `0x02F1` | `other_dummy_03` | [other_dummy_03](../CsFunctions3ker.cs#L344) | 実装済未検証 | 正規Cの空関数。tail opcode test未確認 |
+| `0x02F2` | `other_dummy_04` | [other_dummy_04](../CsFunctions3ker.cs#L345) | 実装済未検証 | 正規Cの空関数。tail opcode test未確認 |
+| `0x02F3` | `other_dummy_05` | [other_dummy_05](../CsFunctions3ker.cs#L346) | 実装済未検証 | 正規Cの空関数。tail opcode test未確認 |
+| `0x02F4` | `other_dummy_06` | [other_dummy_06](../CsFunctions3ker.cs#L347) | 実装済未検証 | 正規Cの空関数。tail opcode test未確認 |
+| `0x02F5` | `other_dummy_07` | [other_dummy_07](../CsFunctions3ker.cs#L348) | 実装済未検証 | 正規Cの空関数。tail opcode test未確認 |
+| `0x02F6` | `other_dummy_08` | [other_dummy_08](../CsFunctions3ker.cs#L349) | 実装済未検証 | 正規Cの空関数。tail opcode test未確認 |

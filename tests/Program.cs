@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
+using Microsoft.Win32;
 using Mind8Kernel;
 
 var tests = new (string Name, Action Run)[]
@@ -84,13 +85,19 @@ var tests = new (string Name, Action Run)[]
     ("environment variable lookup returns its value or a null result", TestEnvironmentVariableLookup),
     ("console break signals are suppressed and reported once", TestControlSignalFlags),
     ("time queries and local time conversions match stack contracts", TestTimeFunctions),
+    ("CPU clock and millisecond sleep match the C runtime contract", TestClockAndSleep),
+    ("chmod preserves UCRT mode and errno behavior", TestChmod),
+    ("registry lookup returns bounded Mind strings", TestRegistryValue),
+    ("Windows constants, floating remainder, and reserved opcodes match C", TestTailOpcodes),
     ("native allocation supports read, write, free, and reuse", TestNativeAllocation),
     ("standard input reads raw bytes into the requested memory range", TestStandardInput),
     ("current directory operations preserve buffer and errno contracts", TestCurrentDirectoryFunctions),
     ("strerror and errno constants preserve native error contracts", TestErrnoFunctions),
     ("file create, transfer, seek, reopen, and close preserve descriptor contracts", TestFileOperations),
+    ("anonymous pipes and duplicated descriptors preserve shared stream contracts", TestPipesAndDescriptors),
     ("file metadata, timestamps, and directory operations preserve contracts", TestFileMetadataAndDirectories),
     ("process spawn preserves wait, path-search, and errno contracts", TestProcessSpawn),
+    ("process ID and Windows wait opcodes preserve their contracts", TestProcessWait),
     ("directory enumeration preserves metadata, iteration, and close contracts", TestDirectoryEnumeration),
     ("Svar empty checks and byte or character deletion match direct string layouts", TestSvarStateAndDeletionOpcodes),
     ("Svar first and last byte or character extraction preserve string-info layout", TestSvarExtractionOpcodes),
@@ -3558,6 +3565,207 @@ static void TestTimeFunctions()
         "mktime did not normalize out-of-range calendar fields");
 }
 
+static void TestClockAndSleep()
+{
+    DispatchFixture fixture = CreateDispatcher();
+    fixture.DataStack.SetupStackArray(128);
+    uint initialStackPointer = fixture.DataStack.GetCurrentStackPointer();
+
+    uint PopQuad()
+    {
+        Assert(fixture.DataStack.PopUl() == 0, "clock result has a nonzero high word");
+        return fixture.DataStack.PopUl();
+    }
+
+    fixture.Functions[0x029A]();
+    Assert(PopQuad() == 1000, "CLOCKS_PER_SEC did not return the Windows CRT value");
+
+    fixture.Functions[0x029B]();
+    uint firstClock = PopQuad();
+    Thread.Sleep(20);
+    fixture.Functions[0x029B]();
+    uint secondClock = PopQuad();
+    Assert(secondClock >= firstClock, "CPU clock moved backwards");
+
+    fixture.DataStack.PushUl(20);
+    fixture.DataStack.PushUl(0);
+    long started = System.Diagnostics.Stopwatch.GetTimestamp();
+    fixture.Functions[0x029C]();
+    double elapsedMilliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+    Assert(elapsedMilliseconds >= 15, $"sleep returned too early after {elapsedMilliseconds:F1} ms");
+    Assert(fixture.DataStack.GetCurrentStackPointer() == initialStackPointer,
+        "sleep did not consume its quad argument");
+}
+
+static void TestChmod()
+{
+    string path = Path.Combine(Path.GetTempPath(), $"mind8dispatch-chmod-{Guid.NewGuid():N}.txt");
+    File.WriteAllText(path, "chmod");
+    try
+    {
+        DispatchFixture fixture = CreateDispatcher();
+        fixture.DataStack.SetupStackArray(128);
+        var shiftJis = System.Text.Encoding.GetEncoding("shift_jis");
+
+        uint ChangeMode(string filePath, uint mode)
+        {
+            uint pathAddress = fixture.McodePointer.AppendBytes([.. shiftJis.GetBytes(filePath), 0]);
+            fixture.DataStack.PushUl(pathAddress);
+            fixture.DataStack.PushUl(mode);
+            fixture.DataStack.PushUl(0);
+            fixture.Functions[0x0299]();
+            Assert(fixture.DataStack.PopUl() == 0, "chmod result has a nonzero high word");
+            return fixture.DataStack.PopUl();
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            bool rejected = false;
+            try
+            {
+                ChangeMode(path, 0x180);
+            }
+            catch (PlatformNotSupportedException)
+            {
+                rejected = true;
+            }
+            Assert(rejected, "chmod silently substituted a non-Windows implementation");
+            return;
+        }
+
+        Assert(ChangeMode(path, 0x100) == 0, "chmod read-only mode returned an error");
+        Assert((File.GetAttributes(path) & FileAttributes.ReadOnly) != 0,
+            "chmod did not apply the UCRT read-only mode");
+        Assert(ChangeMode(path, 0x180) == 0, "chmod writable mode returned an error");
+        Assert((File.GetAttributes(path) & FileAttributes.ReadOnly) == 0,
+            "chmod did not restore the UCRT writable mode");
+        Assert(ChangeMode(path + ".missing", 0x180) == 2,
+            "chmod did not return ENOENT for a missing file");
+    }
+    finally
+    {
+        if (File.Exists(path))
+        {
+            File.SetAttributes(path, FileAttributes.Normal);
+            File.Delete(path);
+        }
+    }
+}
+
+static void TestRegistryValue()
+{
+    DispatchFixture fixture = CreateDispatcher();
+    fixture.DataStack.SetupStackArray(128);
+    var shiftJis = System.Text.Encoding.GetEncoding("shift_jis");
+
+    string ReadValue(uint root, string subkey, string valueName)
+    {
+        uint subkeyAddress = fixture.McodePointer.AppendBytes([.. shiftJis.GetBytes(subkey), 0]);
+        uint valueNameAddress = fixture.McodePointer.AppendBytes([.. shiftJis.GetBytes(valueName), 0]);
+        fixture.DataStack.PushUl(root);
+        fixture.DataStack.PushUl(0);
+        fixture.DataStack.PushUl(subkeyAddress);
+        fixture.DataStack.PushUl(valueNameAddress);
+        fixture.Functions[0x02EE]();
+        uint length = fixture.DataStack.PopUl();
+        uint address = fixture.DataStack.PopUl();
+        return shiftJis.GetString(fixture.McodePointer.GetUb(address, length));
+    }
+
+    if (!OperatingSystem.IsWindows())
+    {
+        bool rejected = false;
+        try
+        {
+            ReadValue(0, string.Empty, string.Empty);
+        }
+        catch (PlatformNotSupportedException)
+        {
+            rejected = true;
+        }
+        Assert(rejected, "registry access silently substituted a non-Windows implementation");
+        return;
+    }
+
+    string subkey = $@"Software\mind8dispatch-tests\{Guid.NewGuid():N}";
+    using (RegistryKey key = Registry.CurrentUser.CreateSubKey(subkey)
+        ?? throw new InvalidOperationException("Could not create the temporary registry key."))
+    {
+        key.SetValue("text", "Mind8", RegistryValueKind.String);
+        key.SetValue("binary", new byte[] { 65, 66, 0, 88 }, RegistryValueKind.Binary);
+    }
+
+    try
+    {
+        Assert(ReadValue(0x80000001, subkey, "text") == "Mind8",
+            "registry string value was not returned in Mind string form");
+        Assert(ReadValue(0x80000001, subkey, "binary") == "AB",
+            "registry binary data did not stop at its first C string terminator");
+        Assert(ReadValue(0x80000001, subkey, "missing").Length == 0,
+            "missing registry value did not return the C null-string result");
+    }
+    finally
+    {
+        Registry.CurrentUser.DeleteSubKeyTree(subkey, throwOnMissingSubKey: false);
+    }
+}
+
+static void TestTailOpcodes()
+{
+    DispatchFixture fixture = CreateDispatcher();
+    fixture.DataStack.SetupStackArray(128);
+
+    uint PopQuad()
+    {
+        Assert(fixture.DataStack.PopUl() == 0, "constant result has a nonzero high word");
+        return fixture.DataStack.PopUl();
+    }
+
+    (ushort Opcode, uint Value)[] constants =
+    [
+        (0x02A2, 259),
+        (0x02D0, 0x10),
+        (0x02D1, 0x8),
+        (0x02D2, 0x80),
+        (0x02D3, 0x40),
+        (0x02D4, 0x20),
+        (0x02D5, 0x100),
+        (0x02E6, uint.MaxValue),
+        (0x02E7, 0),
+        (0x02E8, 0x80),
+        (0x02E9, 0x102),
+        (0x02EA, 0x80000000),
+        (0x02EB, 0x80000001),
+        (0x02EC, 0x80000002),
+        (0x02ED, 0x80000003),
+    ];
+    foreach ((ushort opcode, uint value) in constants)
+    {
+        fixture.Functions[opcode]();
+        Assert(PopQuad() == value, $"opcode 0x{opcode:X4} returned the wrong constant");
+    }
+
+    PushFloat(fixture.DataStack, 13.5);
+    PushFloat(fixture.DataStack, 4.0);
+    fixture.Functions[0x02EF]();
+    Assert(PopFloat(fixture.DataStack) == 1.5, "famari returned the wrong floating remainder");
+
+    PushFloat(fixture.DataStack, -13.5);
+    PushFloat(fixture.DataStack, 4.0);
+    fixture.Functions[0x02EF]();
+    Assert(PopFloat(fixture.DataStack) == -1.5, "famari did not preserve dividend sign");
+
+    fixture.DataStack.PushUl(0x12345678);
+    fixture.DataStack.PushUl(0x9ABCDEF0);
+    uint stackPointer = fixture.DataStack.GetCurrentStackPointer();
+    for (ushort opcode = 0x02F0; opcode <= 0x02F6; opcode++)
+        fixture.Functions[opcode]();
+    Assert(fixture.DataStack.GetCurrentStackPointer() == stackPointer
+        && fixture.DataStack.PopUl() == 0x9ABCDEF0
+        && fixture.DataStack.PopUl() == 0x12345678,
+        "reserved C dummy opcodes changed the data stack");
+}
+
 static void TestNativeAllocation()
 {
     DispatchFixture fixture = CreateDispatcher();
@@ -3908,6 +4116,105 @@ static void TestFileOperations()
     }
 }
 
+static void TestPipesAndDescriptors()
+{
+    DispatchFixture fixture = CreateDispatcher();
+
+    void PushQuad(uint value)
+    {
+        fixture.DataStack.PushUl(value);
+        fixture.DataStack.PushUl(0);
+    }
+
+    uint PopQuad()
+    {
+        Assert(fixture.DataStack.PopUl() == 0, "pipe descriptor result has a nonzero high word");
+        return fixture.DataStack.PopUl();
+    }
+
+    if (!OperatingSystem.IsWindows())
+    {
+        PushQuad(1024);
+        PushQuad(1);
+        bool unsupported = false;
+        try { fixture.Functions[0x029D](); }
+        catch (PlatformNotSupportedException) { unsupported = true; }
+        Assert(unsupported, "openPipes did not report its unsupported platform");
+        return;
+    }
+
+    PushQuad(1024);
+    PushQuad(1);
+    fixture.Functions[0x029D]();
+    Assert(PopQuad() == 0, "openPipes returned an error");
+    uint readHandle = PopQuad();
+    uint writeHandle = PopQuad();
+    Assert(readHandle >= 3 && writeHandle >= 3 && readHandle != writeHandle,
+        "openPipes did not return distinct descriptors");
+
+    PushQuad(writeHandle);
+    fixture.Functions[0x029E]();
+    Assert(PopQuad() == 0, "dup_fd returned an error");
+    uint duplicateHandle = PopQuad();
+    Assert(duplicateHandle >= 3 && duplicateHandle != writeHandle,
+        "dup_fd did not allocate a distinct descriptor");
+
+    PushQuad(readHandle);
+    fixture.Functions[0x029E]();
+    Assert(PopQuad() == 0, "dup_fd failed to duplicate the read descriptor");
+    uint replacedHandle = PopQuad();
+
+    uint firstAddress = fixture.McodePointer.AppendBytes([65, 66]);
+    uint secondAddress = fixture.McodePointer.AppendBytes([67, 68]);
+    uint thirdAddress = fixture.McodePointer.AppendBytes([69, 70]);
+    uint readAddress = fixture.McodePointer.AppendBytes(new byte[6]);
+
+    void Write(uint address, uint descriptor)
+    {
+        fixture.DataStack.PushUl(address);
+        fixture.DataStack.PushUl(2);
+        PushQuad(descriptor);
+        fixture.Functions[0x0284]();
+        Assert(PopQuad() == 0 && PopQuad() == 2, "pipe write returned an incorrect count or error");
+    }
+
+    Write(firstAddress, writeHandle);
+    Write(secondAddress, duplicateHandle);
+
+    PushQuad(writeHandle);
+    PushQuad(replacedHandle);
+    fixture.Functions[0x029F]();
+    Assert(PopQuad() == 0, "dup_fd2 returned an error");
+    Write(thirdAddress, replacedHandle);
+
+    fixture.DataStack.PushUl(readAddress);
+    fixture.DataStack.PushUl(6);
+    PushQuad(readHandle);
+    fixture.Functions[0x0283]();
+    Assert(PopQuad() == 0 && PopQuad() == 6, "pipe read returned an incorrect count or error");
+    Assert(fixture.McodePointer.GetUb(readAddress, 6)
+        .SequenceEqual(new byte[] { 65, 66, 67, 68, 69, 70 }),
+        "duplicated pipe descriptors did not share the same byte stream");
+
+    PushQuad(replacedHandle);
+    fixture.Functions[0x027E]();
+    Assert(PopQuad() == 0, "close failed for dup2 descriptor");
+    PushQuad(duplicateHandle);
+    fixture.Functions[0x027E]();
+    Assert(PopQuad() == 0, "close failed for duplicated descriptor");
+    PushQuad(writeHandle);
+    fixture.Functions[0x027E]();
+    Assert(PopQuad() == 0, "close failed for pipe writer");
+    PushQuad(readHandle);
+    fixture.Functions[0x027E]();
+    Assert(PopQuad() == 0, "close failed for pipe reader");
+
+    PushQuad(writeHandle);
+    fixture.Functions[0x029E]();
+    Assert(PopQuad() == 9 && PopQuad() == 0,
+        "dup_fd did not report EBADF for a closed descriptor");
+}
+
 static void TestFileMetadataAndDirectories()
 {
     string directory = Path.Combine(Path.GetTempPath(), $"mind8dispatch-stat-{Guid.NewGuid():N}");
@@ -4086,6 +4393,65 @@ static void TestProcessSpawn()
     uint error = PopQuad();
     uint status = PopQuad();
     Assert(status == 0 && error == 2, "failed spawn did not return a zero status and ENOENT");
+}
+
+static void TestProcessWait()
+{
+    DispatchFixture fixture = CreateDispatcher();
+
+    void PushQuad(uint value)
+    {
+        fixture.DataStack.PushUl(value);
+        fixture.DataStack.PushUl(0);
+    }
+
+    uint PopQuad()
+    {
+        Assert(fixture.DataStack.PopUl() == 0, "process result has a nonzero high word");
+        return fixture.DataStack.PopUl();
+    }
+
+    fixture.Functions[0x02A0]();
+    Assert(PopQuad() == (uint)Environment.ProcessId, "get_process_id returned an incorrect process ID");
+
+    if (!OperatingSystem.IsWindows())
+    {
+        PushQuad(1);
+        bool waitUnsupported = false;
+        try { fixture.Functions[0x02A1](); }
+        catch (PlatformNotSupportedException) { waitUnsupported = true; }
+        Assert(waitUnsupported, "c_wait did not report its unsupported platform");
+
+        return;
+    }
+
+    var shiftJis = System.Text.Encoding.GetEncoding("shift_jis");
+    uint CString(string value) => fixture.McodePointer.AppendBytes([.. shiftJis.GetBytes(value), 0]);
+    uint programAddress = CString("cmd.exe");
+    uint[] argumentAddresses =
+    [
+        CString("cmd.exe"),
+        CString("/c"),
+        CString("ping -n 2 127.0.0.1 > nul"),
+        0
+    ];
+    uint argumentArrayAddress = fixture.McodePointer.AppendBytes(EncodeUInt32s(argumentAddresses));
+    PushQuad(programAddress);
+    PushQuad(argumentArrayAddress);
+    PushQuad(0);
+    PushQuad(1);
+    PushQuad(0);
+    fixture.Functions[0x028F]();
+    uint spawnError = PopQuad();
+    uint processId = PopQuad();
+    Assert(spawnError == 0 && processId != 0, "asynchronous c_spawn failed");
+
+    PushQuad(processId);
+    fixture.Functions[0x02A1]();
+    Assert(PopQuad() == 0, "c_wait returned an error");
+    Assert(PopQuad() == processId, "c_wait returned an incorrect process ID");
+    Assert(PopQuad() == 0, "c_wait returned an incorrect process status");
+
 }
 
 static void TestDirectoryEnumeration()

@@ -1595,3 +1595,186 @@
 ### 次の作業
 
 `0x0299` `c_chmod`を正規 `4ker.c` と照合し、パス・mode引数と戻りerrnoを実装する。未実装残は92件。
+
+## 区切り4-49: CPU clock・sleep
+
+状態: **実装・個別期待値テスト完了。全体回帰は一部fixture timeout**
+
+### 実施内容
+
+- 正規`dosdep.c`の`c_CLOCKS_PER_SEC`・`c_clock`・`c_sleep`を確認し、`0x029A`〜`0x029C`を登録した。Windows CRT契約に合わせ、clock frequencyは1000 ticks/second、clock値はプロセスCPU時間のmillisecond値、sleepはquad millisecond入力を消費して待機する。
+- `Sleep(DWORD)`の32-bit unsigned範囲を保つため、`Thread.Sleep`へ`int.MaxValue`以下の区間に分割して渡す。0msは`Sleep(0)`相当としてthread yieldを行う。
+- 個別テストで1000 ticks/second、CPU clockの単調性、20ms sleepの下限時間、引数スタック消費を確認した。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 89 |
+| 実装済未検証 | 136 |
+| 実装済検証済 | 518 |
+| 合計 | 743 |
+| C#登録数 | 654 |
+| 正規表に対する未登録数 | 89 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **123/124成功**。追加したclock/sleep個別テストは成功。`insertsort` fixtureが30秒でtimeoutし、残りのテストとC kernel比較は成功した。以前も同fixtureの一過性timeout後に再実行成功した履歴があり、全体回帰は再実行待ち。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — 成功。C表743件、C#登録654件、未登録89件。名称不一致、重複番号、C#側だけの登録なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+`0x0299` `c_chmod`を正規`chmod.c`とWindows UCRTのmode／errno契約に照合して実装する。未実装残は89件。
+
+## 区切り4-50: Windows UCRT chmod
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規`chmod.c`の`(filename, mode -> errno)`契約を確認し、`0x0299`をWindows UCRT `_wchmod`に接続した。ファイル名はM-code中のShift-JIS ASCIZから.NET文字列へ変換してUTF-16で渡し、失敗時はUCRTの`errno`を返す。
+- Windows以外では代替処理を成功扱いせず、`PlatformNotSupportedException`で明示する。
+- 個別テストでUCRTの`_S_IREAD` (`0x100`) と`_S_IWRITE` (`0x80`)の組合せ、readonly属性の設定／解除、存在しないファイルの`ENOENT`を確認した。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 88 |
+| 実装済未検証 | 136 |
+| 実装済検証済 | 519 |
+| 合計 | 743 |
+| C#登録数 | 655 |
+| 正規表に対する未登録数 | 88 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — `TestChmod`成功。全体は125/126で、同時編集下で後から追加されたterminal opcodeテストがNullReferenceとなったため、この全体結果は確定扱いせずクリーンビルド後に再実行する。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — chmod追加時点ではC#登録655件、未登録88件、名称不一致・重複・余分な登録なし。
+- `dotnet build --no-restore --nologo` — 後続区切りの変更を含む現ソースで警告0・エラー0。
+
+### 次の作業
+
+Windows定数、registry lookup、浮動小数点剰余、正規表末尾の予約dummyを実装・テストする。chmod反映後の未実装残は88件。
+
+## 区切り4-51: Windows定数・famari・予約dummy
+
+状態: **実装済未検証。クリーンビルド成功、opcode期待値テスト待ち**
+
+### 実施内容
+
+- `0x02A2`、`0x02D0`〜`0x02D5`、`0x02E6`〜`0x02ED`に、正規Win32定数の`STILL_ACTIVE`、process creation flags、wait codes、HKEY root値を登録した。
+- `0x02EF famari`はC `fmod`と同じ符号規則のdouble remainderを計算する。
+- 正規`other.c`で空関数と確認できる`0x02F0`〜`0x02F6`は番号ごとに明示的なno-opとして登録した。
+
+### 検証と分類
+
+現ソースは`dotnet build --no-restore --nologo`で警告0・エラー0。登録表照合でも743番号中679登録、未登録64、重複・名称不一致・C#側だけの登録なし。追加した15定数、`famari`、7予約dummyの個別期待値テストは同時編集下の先行実行でNullReferenceとなったため未検証のまま据え置く。
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 65 |
+| 実装済未検証 | 159 |
+| 実装済検証済 | 519 |
+| 合計 | 743 |
+| C#登録数 | 678 |
+| 正規表に対する未登録数 | 65 |
+
+### 次の作業
+
+`0x02EE c_get_registry_value`を正規`regquery.c`と`regquery_lib.c`の1024-byte buffer・ASCIZ結果契約で実装し、Windows定数/末尾opcodeテストと併せて検証する。区切り4-50以降の正規表未登録数は88件。
+
+## 区切り4-52: registry value lookup
+
+状態: **実装済未検証。クリーンビルド成功、個別テスト待ち**
+
+### 実施内容
+
+- `0x02EE c_get_registry_value`を`Microsoft.Win32.RegistryKey`で実装し、四つのHKEY root pseudo-handleを対応するregistry hiveへ解決する。subkey/value nameはShift-JIS ASCIZとして読み込む。
+- 正規`regquery_lib.c`に合わせて1024-byte bufferを上限とし、REG_SZ/string・multi-string・binary・数値値をnative bytesへ写して最初のNULまでをMindStringとして返す。未存在key/valueはC版同様、空MindStringを返す。Windows以外は明示的に非対応とする。
+- 現ソース全体はビルド成功。個別テストではHKCUに一時keyを作り、REG_SZ、NUL入りbinary、未存在valueを確認するが、まだテスト実行前である。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 64 |
+| 実装済未検証 | 160 |
+| 実装済検証済 | 519 |
+| 合計 | 743 |
+| C#登録数 | 679 |
+| 正規表に対する未登録数 | 64 |
+
+### 次の作業
+
+クリーンなソース状態で全テストを実行し、区切り4-51/52の個別テストを確認する。その後、`0x029D`〜`0x02A1`のpipe/descriptor/process wait群を進める。
+
+## 区切り4-53: process ID・wait
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規`dosdep.c`と`cwait.c`を確認し、`0x02A0 get_process_id`は現在のプロセスIDを返し、`0x02A1 c_wait`はWindows UCRT `_cwait`で指定した子プロセスを待機する実処理を追加した。
+- `c_wait`は入力PIDを消費し、成功時に終了コード下位16bit・PID・errno 0を、失敗時にC版どおりdummy値とENOMEMを返す。Windows以外では明示的に`PlatformNotSupportedException`を返す。
+- `0x02A3 c_procstatus_2`はCreateProcessが返すprocess handleとの対応表が必要なため、この区切りでは未登録のまま残し、後続のCreateProcess実装と合わせる。
+- Windows上でprocess IDと非同期`c_spawn`後の`c_wait`による終了コード・PIDを確認するテストを追加した。Windows以外の非対応動作も検査する。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 62 |
+| 実装済未検証 | 160 |
+| 実装済検証済 | 521 |
+| 合計 | 743 |
+| C#登録数 | 681 |
+| 正規表に対する未登録数 | 62 |
+
+`0x02A0`と`0x02A1`を実装済検証済へ移した。その他の分類は維持した。
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj` — **128/128成功**。process ID、Windows async spawn/waitの戻り値とスタック順を確認し、全fixtureも成功した。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — C表743件、C#登録681件、未登録62件。番号重複、C#側だけの登録、名称不一致なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+区切り4-54で`0x029D`〜`0x029F`のpipe・descriptor複製を完了した。次は`0x02A4`〜`0x02B5`のWinsock群を進め、その後`0x02A3`を`0x02D6 c_CreateProcess`のhandle表現と合わせて実装する。
+
+## 区切り4-54: anonymous pipe・descriptor複製
+
+状態: **実装・個別期待値テスト完了**
+
+### 実施内容
+
+- 正規`dosdep.c`の契約に基づき、`0x029D openPipes`はWin32 `CreatePipe`でread/write両端を作成し、buffer sizeとinheritance flagを反映する。read/write streamをruntime descriptorへ割り当て、エラー時はerrnoを返す。Windows以外では明示的に非対応とする。
+- `0x029E dup_fd`と`0x029F dup_fd2`を実装した。open file/pipe descriptorは同じstreamを参照し、descriptorごとの参照数でclose後も他の複製を有効に保つ。標準descriptor複製、dup2での置換、最小利用可能番号の割当ても扱う。不正descriptorはEBADFを返す。
+- CRTの`write`相当に合わせ、transfer書込みは完了時にstreamをflushする。seek不可のpipeではESPIPEを返す。
+- Windowsテストでpipeのread/write、dupによる共有byte stream、dup2、close後の不正descriptorを確認した。非Windowsではpipeの非対応通知を検査する。
+
+### 分類の更新
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 59 |
+| 実装済未検証 | 160 |
+| 実装済検証済 | 524 |
+| 合計 | 743 |
+| C#登録数 | 684 |
+| 正規表に対する未登録数 | 59 |
+
+`0x029D`〜`0x029F`の3件を実装済検証済へ移した。
+
+### 検証
+
+- `dotnet build --no-restore --nologo -p:UseSharedCompilation=false` — 成功。警告0、エラー0。
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj -p:UseSharedCompilation=false` — **129/129成功**。全5 fixtureを含む。初回はpipe readがstream write flush待ちで停止したため、Cのwrite動作に合わせてflushし、全体テストを再実行して成功を確認した。
+- `node tools\compare-c-function-table.js C:\pmind\kernel\c_words.tbl CsFunctions.cs` — C表743件、C#登録684件、未登録59件。番号重複、C#側だけの登録、名称不一致なし。
+- `git -c core.whitespace=cr-at-eol diff --check` — 成功。
+
+### 次の作業
+
+`0x02A4`〜`0x02B5`のWinsock初期化、socket handle、FD_SET/select、送受信を正規`dosdep.c`の32-bit `fd_set`とネットワークbyte orderに合わせて実装する。以後はDLL/API、extended file I/Oと同期・process handle群へ進む。

@@ -1,7 +1,10 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 
 namespace Mind8Kernel
 {
@@ -16,10 +19,13 @@ namespace Mind8Kernel
         private static bool isdst;
         private static (int Year, int Month, int Day, int Weekday, int Hour, int Minute, int Second) unitime;
         private int runtimeErrno;
-        private readonly Dictionary<int, FileStream> openFiles = [];
+        private readonly Dictionary<int, Stream> openFiles = [];
         private readonly Dictionary<int, string> openFilePaths = [];
         private readonly Dictionary<uint, IEnumerator<FileSystemInfo>> openDirectories = [];
-        private int nextFileHandle = 3;
+        private readonly Dictionary<Stream, int> openFileReferenceCounts = [];
+        private readonly Dictionary<int, int> standardHandleAliases = [];
+        private readonly int[] standardHandleReferenceCounts = [1, 1, 1];
+        private readonly bool[] standardHandleClosed = new bool[3];
 
         private void LowSecurityMode() => UseLowSecurity = true;
         private void HighSecurityMode() => UseLowSecurity = false;
@@ -191,6 +197,183 @@ namespace Mind8Kernel
             dtp.PushUl(mp.AppendBytes(Encoding.ASCII.GetBytes(value)));
             dtp.PushUl(0);
         }
+
+        private void C_CLOCKS_PER_SEC() => PushQuadInteger(1000);
+
+        private void C_clock()
+        {
+            using Process process = Process.GetCurrentProcess();
+            PushQuadInteger(unchecked((uint)process.TotalProcessorTime.TotalMilliseconds));
+        }
+
+        private void C_sleep()
+        {
+            dtp.PopUl();
+            uint milliseconds = dtp.PopUl();
+            if (milliseconds == 0)
+            {
+                Thread.Sleep(0);
+                return;
+            }
+
+            while (milliseconds > 0)
+            {
+                uint delay = Math.Min(milliseconds, (uint)int.MaxValue);
+                Thread.Sleep((int)delay);
+                milliseconds -= delay;
+            }
+        }
+
+        [DllImport("ucrtbase.dll", EntryPoint = "_wchmod", CallingConvention = CallingConvention.Cdecl,
+            CharSet = CharSet.Unicode)]
+        private static extern int NativeChmod([MarshalAs(UnmanagedType.LPWStr)] string path, int mode);
+
+        private void C_chmod()
+        {
+            dtp.PopUl();
+            int mode = unchecked((int)dtp.PopUl());
+            uint pathAddress = dtp.PopUl();
+            if (!OperatingSystem.IsWindows())
+                throw new PlatformNotSupportedException("c_chmod currently requires the Windows UCRT.");
+
+            string path = Encoding.GetEncoding("shift_jis")
+                .GetString(ReadNullTerminatedBytes(pathAddress));
+            int result = NativeChmod(path, mode);
+            if (result == 0)
+            {
+                PushQuadInteger(0);
+                return;
+            }
+
+            int error = Marshal.ReadInt32(NativeErrnoAddress());
+            if (error == 0)
+                throw new InvalidOperationException("_wchmod failed without setting errno.");
+            runtimeErrno = error;
+            PushQuadInteger((uint)error);
+        }
+
+        private void C_STILL_ACTIVE() => PushQuadInteger(259);
+        private void get_process_id() => PushQuadInteger((uint)Environment.ProcessId);
+
+        private void C_wait()
+        {
+            dtp.PopUl();
+            int processId = unchecked((int)dtp.PopUl());
+            if (!OperatingSystem.IsWindows())
+                throw new PlatformNotSupportedException("c_wait requires the Windows C runtime.");
+
+            IntPtr result = NativeCWait(out int status, new IntPtr(processId), 0);
+            if (result.ToInt64() == -1)
+            {
+                PushQuadInteger(0);
+                PushQuadInteger(0);
+                PushQuadInteger(12);
+                return;
+            }
+
+            PushQuadInteger(unchecked((uint)(status & 0xFFFF)));
+            PushQuadInteger(unchecked((uint)processId));
+            PushQuadInteger(0);
+        }
+
+        private void C_CREATE_NEW_CONSOLE() => PushQuadInteger(0x10);
+        private void C_DETACHED_PROCESS() => PushQuadInteger(0x8);
+        private void C_HIGH_PRIORITY_CLASS() => PushQuadInteger(0x80);
+        private void C_IDLE_PRIORITY_CLASS() => PushQuadInteger(0x40);
+        private void C_NORMAL_PRIORITY_CLASS() => PushQuadInteger(0x20);
+        private void C_REALTIME_PRIORITY_CLASS() => PushQuadInteger(0x100);
+        private void C_INFINITE() => PushQuadInteger(uint.MaxValue);
+        private void C_WAIT_OBJECT_0() => PushQuadInteger(0);
+        private void C_WAIT_ABANDONED_0() => PushQuadInteger(0x80);
+        private void C_WAIT_TIMEOUT() => PushQuadInteger(0x102);
+        private void C_HKEY_CLASSES_ROOT() => PushQuadInteger(0x80000000);
+        private void C_HKEY_CURRENT_USER() => PushQuadInteger(0x80000001);
+        private void C_HKEY_LOCAL_MACHINE() => PushQuadInteger(0x80000002);
+        private void C_HKEY_USERS() => PushQuadInteger(0x80000003);
+
+        private void C_get_registry_value()
+        {
+            uint valueNameAddress = dtp.PopUl();
+            uint subkeyAddress = dtp.PopUl();
+            dtp.PopUl();
+            uint topKey = dtp.PopUl();
+            if (!OperatingSystem.IsWindows())
+                throw new PlatformNotSupportedException("Registry access requires Windows.");
+
+            RegistryHive hive = topKey switch
+            {
+                0x80000000 => RegistryHive.ClassesRoot,
+                0x80000001 => RegistryHive.CurrentUser,
+                0x80000002 => RegistryHive.LocalMachine,
+                0x80000003 => RegistryHive.Users,
+                _ => (RegistryHive)(-1)
+            };
+            if (!Enum.IsDefined(hive))
+            {
+                PushEmptyRegistryString();
+                return;
+            }
+
+            string subkey = Encoding.GetEncoding("shift_jis")
+                .GetString(ReadNullTerminatedBytes(subkeyAddress));
+            string valueName = Encoding.GetEncoding("shift_jis")
+                .GetString(ReadNullTerminatedBytes(valueNameAddress));
+            using RegistryKey root = RegistryKey.OpenBaseKey(hive, RegistryView.Default);
+            using RegistryKey? key = root.OpenSubKey(subkey);
+            object? value = key?.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+            if (value is null)
+            {
+                PushEmptyRegistryString();
+                return;
+            }
+
+            Encoding encoding = Encoding.GetEncoding("shift_jis");
+            byte[] bytes = value switch
+            {
+                string text => [.. encoding.GetBytes(text), 0],
+                string[] values => [.. encoding.GetBytes(values.FirstOrDefault() ?? string.Empty), 0],
+                byte[] binary => binary,
+                int number => BitConverter.GetBytes(number),
+                uint number => BitConverter.GetBytes(number),
+                long number => BitConverter.GetBytes(number),
+                ulong number => BitConverter.GetBytes(number),
+                _ => throw new InvalidDataException($"Unsupported registry value type: {value.GetType().Name}.")
+            };
+            if (bytes.Length > 1024)
+            {
+                PushEmptyRegistryString();
+                return;
+            }
+
+            byte[] buffer = new byte[1024];
+            bytes.CopyTo(buffer, 0);
+            int length = Array.IndexOf(buffer, (byte)0);
+            if (length < 0)
+                throw new InvalidDataException("Registry string fills its 1024-byte native buffer without a terminator.");
+            dtp.PushUl(mp.AppendBytes(buffer.AsSpan(0, length + 1)));
+            dtp.PushUl((uint)length);
+        }
+
+        private void PushEmptyRegistryString()
+        {
+            dtp.PushUl(mp.AppendBytes([0]));
+            dtp.PushUl(0);
+        }
+
+        private void famari()
+        {
+            double divisor = PopFloat();
+            double dividend = PopFloat();
+            PushFloat(dividend % divisor);
+        }
+
+        private void other_dummy_02() { }
+        private void other_dummy_03() { }
+        private void other_dummy_04() { }
+        private void other_dummy_05() { }
+        private void other_dummy_06() { }
+        private void other_dummy_07() { }
+        private void other_dummy_08() { }
 
         private void CFindinfo_buffSize() => PushQuadInteger(280);
 
@@ -464,10 +647,8 @@ namespace Mind8Kernel
             {
                 string fullPath = Path.GetFullPath(path);
                 var stream = new FileStream(fullPath, mode, access, FileShare.ReadWrite | FileShare.Delete);
-                int handle = nextFileHandle;
-                nextFileHandle = checked(nextFileHandle + 1);
-                openFiles.Add(handle, stream);
-                openFilePaths.Add(handle, fullPath);
+                int handle = AllocateFileHandle();
+                AddFileDescriptor(handle, stream, fullPath);
                 PushQuadInteger((uint)handle);
                 PushQuadInteger(0);
             }
@@ -491,6 +672,200 @@ namespace Mind8Kernel
             }
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PipeSecurityAttributes
+        {
+            public uint Length;
+            public IntPtr SecurityDescriptor;
+            [MarshalAs(UnmanagedType.Bool)]
+            public bool InheritHandle;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool CreatePipe(
+            out SafeFileHandle readPipe,
+            out SafeFileHandle writePipe,
+            ref PipeSecurityAttributes securityAttributes,
+            uint size);
+
+        private static int GetPipeErrno(int win32Error) => win32Error switch
+        {
+            4 => 24,
+            5 => 13,
+            8 => 12,
+            87 => 22,
+            _ => 5
+        };
+
+        private void openPipes()
+        {
+            dtp.PopUl();
+            uint noInherit = dtp.PopUl();
+            dtp.PopUl();
+            uint bufferSize = dtp.PopUl();
+            if (!OperatingSystem.IsWindows())
+                throw new PlatformNotSupportedException("openPipes requires Windows.");
+
+            var securityAttributes = new PipeSecurityAttributes
+            {
+                Length = (uint)Marshal.SizeOf<PipeSecurityAttributes>(),
+                InheritHandle = noInherit == 0
+            };
+            if (!CreatePipe(out SafeFileHandle readPipe, out SafeFileHandle writePipe,
+                ref securityAttributes, bufferSize))
+            {
+                runtimeErrno = GetPipeErrno(Marshal.GetLastWin32Error());
+                PushQuadInteger(0);
+                PushQuadInteger(0);
+                PushQuadInteger((uint)runtimeErrno);
+                return;
+            }
+
+            SafeFileHandle? unownedReadPipe = readPipe;
+            SafeFileHandle? unownedWritePipe = writePipe;
+            FileStream? readStream = null;
+            FileStream? writeStream = null;
+            int readDescriptor = -1;
+            int writeDescriptor = -1;
+            try
+            {
+                readStream = new FileStream(readPipe, FileAccess.Read, 4096, isAsync: false);
+                unownedReadPipe = null;
+                writeStream = new FileStream(writePipe, FileAccess.Write, 4096, isAsync: false);
+                unownedWritePipe = null;
+
+                readDescriptor = AllocateFileHandle();
+                AddFileDescriptor(readDescriptor, readStream);
+                readStream = null;
+                writeDescriptor = AllocateFileHandle();
+                AddFileDescriptor(writeDescriptor, writeStream);
+                writeStream = null;
+
+                PushQuadInteger((uint)writeDescriptor);
+                PushQuadInteger((uint)readDescriptor);
+                PushQuadInteger(0);
+            }
+            catch (IOException exception)
+            {
+                if (readDescriptor >= 0)
+                    CloseDescriptor((uint)readDescriptor);
+                runtimeErrno = GetPathErrno(exception);
+                PushQuadInteger(0);
+                PushQuadInteger(0);
+                PushQuadInteger((uint)runtimeErrno);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                if (readDescriptor >= 0)
+                    CloseDescriptor((uint)readDescriptor);
+                runtimeErrno = 13;
+                PushQuadInteger(0);
+                PushQuadInteger(0);
+                PushQuadInteger((uint)runtimeErrno);
+            }
+            catch (ArgumentException)
+            {
+                if (readDescriptor >= 0)
+                    CloseDescriptor((uint)readDescriptor);
+                runtimeErrno = 22;
+                PushQuadInteger(0);
+                PushQuadInteger(0);
+                PushQuadInteger((uint)runtimeErrno);
+            }
+            finally
+            {
+                readStream?.Dispose();
+                writeStream?.Dispose();
+                unownedReadPipe?.Dispose();
+                unownedWritePipe?.Dispose();
+            }
+        }
+
+        private void dup_fd()
+        {
+            dtp.PopUl();
+            uint oldHandle = dtp.PopUl();
+            int newHandle = AllocateFileHandle();
+            if (oldHandle <= int.MaxValue &&
+                openFiles.TryGetValue((int)oldHandle, out Stream? stream))
+            {
+                string? path = openFilePaths.GetValueOrDefault((int)oldHandle);
+                AddFileDescriptor(newHandle, stream, path);
+                PushQuadInteger((uint)newHandle);
+                PushQuadInteger(0);
+                return;
+            }
+
+            if (TryResolveStandardHandle(oldHandle, out int standardHandle))
+            {
+                AddStandardDescriptorAlias(newHandle, standardHandle);
+                PushQuadInteger((uint)newHandle);
+                PushQuadInteger(0);
+                return;
+            }
+
+            runtimeErrno = 9;
+            PushQuadInteger(0);
+            PushQuadInteger((uint)runtimeErrno);
+        }
+
+        private void dup_fd2()
+        {
+            dtp.PopUl();
+            uint newHandle = dtp.PopUl();
+            dtp.PopUl();
+            uint oldHandle = dtp.PopUl();
+            if (oldHandle > int.MaxValue || newHandle > int.MaxValue)
+            {
+                runtimeErrno = 9;
+                PushQuadInteger((uint)runtimeErrno);
+                return;
+            }
+
+            if (oldHandle == newHandle)
+            {
+                PushQuadInteger(IsDescriptorOpen(oldHandle) ? 0u : 9u);
+                return;
+            }
+
+            bool sourceIsFile = openFiles.TryGetValue((int)oldHandle, out Stream? stream);
+            int standardHandle = -1;
+            bool sourceIsStandard = !sourceIsFile &&
+                TryResolveStandardHandle(oldHandle, out standardHandle);
+            if (!sourceIsFile && !sourceIsStandard)
+            {
+                runtimeErrno = 9;
+                PushQuadInteger((uint)runtimeErrno);
+                return;
+            }
+
+            try
+            {
+                CloseDescriptor(newHandle);
+                if (sourceIsFile)
+                {
+                    AddFileDescriptor((int)newHandle, stream!,
+                        openFilePaths.GetValueOrDefault((int)oldHandle));
+                }
+                else
+                {
+                    AddStandardDescriptorAlias((int)newHandle, standardHandle);
+                }
+
+                PushQuadInteger(0);
+            }
+            catch (IOException exception)
+            {
+                runtimeErrno = GetPathErrno(exception);
+                PushQuadInteger((uint)runtimeErrno);
+            }
+        }
+
+        private bool IsDescriptorOpen(uint handle) =>
+            (handle <= int.MaxValue && openFiles.ContainsKey((int)handle)) ||
+            TryResolveStandardHandle(handle, out _);
+
         private void CClose()
         {
             dtp.PopUl();
@@ -498,16 +873,7 @@ namespace Mind8Kernel
             uint error = 0;
             try
             {
-                if (handle <= 2)
-                {
-                    GetStandardStream(handle)?.Dispose();
-                }
-                else if (handle <= int.MaxValue && openFiles.Remove((int)handle, out FileStream? stream))
-                {
-                    openFilePaths.Remove((int)handle);
-                    stream.Dispose();
-                }
-                else
+                if (!CloseDescriptor(handle))
                 {
                     runtimeErrno = 9;
                     error = (uint)runtimeErrno;
@@ -532,7 +898,7 @@ namespace Mind8Kernel
             int offset = unchecked((int)dtp.PopUl());
             uint position = 0;
             uint error = 0;
-            if (handle > int.MaxValue || !openFiles.TryGetValue((int)handle, out FileStream? stream))
+            if (handle > int.MaxValue || !openFiles.TryGetValue((int)handle, out Stream? stream))
             {
                 runtimeErrno = 9;
                 error = (uint)runtimeErrno;
@@ -567,6 +933,11 @@ namespace Mind8Kernel
                     runtimeErrno = 22;
                     error = (uint)runtimeErrno;
                 }
+                catch (NotSupportedException)
+                {
+                    runtimeErrno = 29;
+                    error = (uint)runtimeErrno;
+                }
             }
 
             PushQuadInteger(position);
@@ -597,7 +968,7 @@ namespace Mind8Kernel
                 return;
             }
 
-            Stream? stream = GetTransferStream(handle, write);
+            Stream? stream = GetTransferStream(handle);
             if (stream is null || (write ? !stream.CanWrite : !stream.CanRead))
             {
                 runtimeErrno = 9;
@@ -613,6 +984,7 @@ namespace Mind8Kernel
                 {
                     buffer = ReadStringBytes(address, length);
                     stream.Write(buffer);
+                    stream.Flush();
                     PushQuadInteger(length);
                 }
                 else
@@ -640,23 +1012,111 @@ namespace Mind8Kernel
             _ => null
         };
 
-        private Stream? GetTransferStream(uint handle, bool write)
+        private Stream? GetTransferStream(uint handle)
         {
-            if (handle == 0 && !write)
-                return Console.OpenStandardInput();
-            if (write && handle is 1 or 2)
-                return GetStandardStream(handle);
-            return handle <= int.MaxValue && openFiles.TryGetValue((int)handle, out FileStream? stream)
-                ? stream
+            if (handle <= int.MaxValue && openFiles.TryGetValue((int)handle, out Stream? stream))
+                return stream;
+            return TryResolveStandardHandle(handle, out int standardHandle)
+                ? GetStandardStream((uint)standardHandle)
                 : null;
+        }
+
+        private int AllocateFileHandle()
+        {
+            for (int handle = 3; ; handle = checked(handle + 1))
+            {
+                if (!openFiles.ContainsKey(handle) && !standardHandleAliases.ContainsKey(handle))
+                    return handle;
+            }
+        }
+
+        private void AddFileDescriptor(int handle, Stream stream, string? path = null)
+        {
+            if (openFiles.ContainsKey(handle) || standardHandleAliases.ContainsKey(handle) ||
+                (handle <= 2 && !standardHandleClosed[handle]))
+            {
+                throw new InvalidOperationException($"File descriptor {handle} is already open.");
+            }
+
+            openFiles.Add(handle, stream);
+            openFileReferenceCounts[stream] = openFileReferenceCounts.GetValueOrDefault(stream) + 1;
+            if (path is not null)
+                openFilePaths.Add(handle, path);
+        }
+
+        private bool CloseDescriptor(uint handle)
+        {
+            if (handle > int.MaxValue)
+                return false;
+
+            int descriptor = (int)handle;
+            if (openFiles.Remove(descriptor, out Stream? stream))
+            {
+                openFilePaths.Remove(descriptor);
+                int referenceCount = openFileReferenceCounts[stream] - 1;
+                if (referenceCount == 0)
+                {
+                    openFileReferenceCounts.Remove(stream);
+                    stream.Dispose();
+                }
+                else
+                {
+                    openFileReferenceCounts[stream] = referenceCount;
+                }
+                return true;
+            }
+
+            if (standardHandleAliases.Remove(descriptor, out int aliasedHandle))
+            {
+                standardHandleReferenceCounts[aliasedHandle]--;
+                return true;
+            }
+
+            if (descriptor <= 2 && !standardHandleClosed[descriptor])
+            {
+                standardHandleClosed[descriptor] = true;
+                standardHandleReferenceCounts[descriptor]--;
+                return true;
+            }
+
+            return false;
+        }
+
+        private bool TryResolveStandardHandle(uint handle, out int standardHandle)
+        {
+            if (handle <= int.MaxValue &&
+                standardHandleAliases.TryGetValue((int)handle, out standardHandle))
+            {
+                return standardHandleReferenceCounts[standardHandle] > 0;
+            }
+
+            if (handle <= 2 && !standardHandleClosed[(int)handle])
+            {
+                standardHandle = (int)handle;
+                return standardHandleReferenceCounts[standardHandle] > 0;
+            }
+
+            standardHandle = -1;
+            return false;
+        }
+
+        private void AddStandardDescriptorAlias(int descriptor, int standardHandle)
+        {
+            standardHandleAliases.Add(descriptor, standardHandle);
+            standardHandleReferenceCounts[standardHandle]++;
         }
 
         private void DisposeOpenFiles()
         {
-            foreach (FileStream stream in openFiles.Values)
+            foreach (Stream stream in openFiles.Values.Distinct())
                 stream.Dispose();
             openFiles.Clear();
             openFilePaths.Clear();
+            openFileReferenceCounts.Clear();
+            standardHandleAliases.Clear();
+            foreach (Socket socket in sockets.Values)
+                socket.Dispose();
+            sockets.Clear();
             foreach (IEnumerator<FileSystemInfo> enumerator in openDirectories.Values)
                 enumerator.Dispose();
             openDirectories.Clear();
@@ -949,6 +1409,9 @@ namespace Mind8Kernel
 
         [DllImport("ucrtbase.dll", EntryPoint = "_errno", CallingConvention = CallingConvention.Cdecl)]
         private static extern IntPtr NativeErrnoAddress();
+
+        [DllImport("ucrtbase.dll", EntryPoint = "_cwait", CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr NativeCWait(out int status, IntPtr processId, int action);
 
         private void CSpawn()
         {
