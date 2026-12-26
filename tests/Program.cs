@@ -99,6 +99,10 @@ var tests = new (string Name, Action Run)[]
     ("file create, transfer, seek, reopen, and close preserve descriptor contracts", TestFileOperations),
     ("anonymous pipes and duplicated descriptors preserve shared stream contracts", TestPipesAndDescriptors),
     ("Windows socket opcodes support loopback TCP, UDP, and fd sets", TestSocketOpcodes),
+    ("Windows native file and pipe handles preserve extended I/O contracts", TestWindowsHandleIo),
+    ("Windows process handles support creation and exit status", TestWindowsNativeProcess),
+    ("Windows events and mutexes preserve wait and handle contracts", TestWindowsSynchronization),
+    ("console input counting distinguishes key down, enter, and other events", TestConsoleInputCounting),
     ("file metadata, timestamps, and directory operations preserve contracts", TestFileMetadataAndDirectories),
     ("process spawn preserves wait, path-search, and errno contracts", TestProcessSpawn),
     ("process ID and Windows wait opcodes preserve their contracts", TestProcessWait),
@@ -4251,6 +4255,269 @@ static void TestPipesAndDescriptors()
     fixture.Functions[0x029E]();
     Assert(PopQuad() == 9 && PopQuad() == 0,
         "dup_fd did not report EBADF for a closed descriptor");
+}
+
+static void TestConsoleInputCounting()
+{
+    Type recordType = typeof(Dispatcher).GetNestedType("NativeConsoleInputRecord", BindingFlags.NonPublic)!;
+    MethodInfo count = typeof(Dispatcher).GetMethod("CountConsoleKeys",
+        BindingFlags.NonPublic | BindingFlags.Static)!;
+    Array records = Array.CreateInstance(recordType, 4);
+    void SetRecord(int index, ushort type, int down, byte character)
+    {
+        object record = Activator.CreateInstance(recordType)!;
+        recordType.GetField("EventType")!.SetValue(record, type);
+        recordType.GetField("KeyDown")!.SetValue(record, down);
+        recordType.GetField("AsciiChar")!.SetValue(record, character);
+        records.SetValue(record, index);
+    }
+    SetRecord(0, 1, 1, 65);
+    SetRecord(1, 1, 0, 13);
+    SetRecord(2, 2, 1, 13);
+    SetRecord(3, 1, 1, 13);
+    Assert((int)count.Invoke(null, [records, 3])! == 1, "key counting included non-key-down events");
+    Assert((int)count.Invoke(null, [records, 4])! == -1, "enter key was not reported");
+    Assert((int)count.Invoke(null, [records, 0])! == 0, "empty input was not reported");
+}
+
+static void TestWindowsSynchronization()
+{
+    DispatchFixture fixture = CreateDispatcher();
+    fixture.DataStack.SetupStackArray(128);
+    void PushQuad(uint value) { fixture.DataStack.PushUl(value); fixture.DataStack.PushUl(0); }
+    uint PopQuad()
+    {
+        Assert(fixture.DataStack.PopUl() == 0, "synchronization result has a nonzero high word");
+        return fixture.DataStack.PopUl();
+    }
+
+    if (!OperatingSystem.IsWindows())
+    {
+        bool unsupported = false;
+        try { fixture.Functions[0x02DD](); }
+        catch (PlatformNotSupportedException) { unsupported = true; }
+        Assert(unsupported, "Windows synchronization did not report its unsupported platform");
+        return;
+    }
+    uint Name(string prefix) => fixture.McodePointer.AppendBytes(
+        [.. System.Text.Encoding.ASCII.GetBytes($"{prefix}-{Guid.NewGuid():N}"), 0]);
+    var handles = (Dictionary<uint, IntPtr>)typeof(Dispatcher)
+        .GetField("nativeHandles", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .GetValue(fixture.Dispatcher)!;
+    try
+    {
+        uint eventName = Name("mind8-event");
+        PushQuad(eventName); fixture.Functions[0x02DC]();
+        Assert(PopQuad() == 0, "event creation failed");
+        uint namedEvent = PopQuad();
+        PushQuad(eventName); fixture.Functions[0x02DC]();
+        Assert(PopQuad() == 183 && PopQuad() == 0, "duplicate event was accepted");
+        PushQuad(eventName); fixture.Functions[0x02DE]();
+        Assert(PopQuad() == 0, "event open failed");
+        uint openedEvent = PopQuad();
+        fixture.Functions[0x02DD]();
+        Assert(PopQuad() == 0, "anonymous event creation failed");
+        uint anonymousEvent = PopQuad();
+        void WaitSingle(uint handle, uint expected)
+        {
+            PushQuad(handle); PushQuad(0); fixture.Functions[0x02E4]();
+            Assert(PopQuad() == 0 && PopQuad() == expected, "single wait result mismatch");
+        }
+        WaitSingle(namedEvent, 0);
+        PushQuad(openedEvent); fixture.Functions[0x02DF]();
+        Assert(PopQuad() == 0, "SetEvent failed");
+        WaitSingle(namedEvent, 1);
+        WaitSingle(namedEvent, 0);
+        PushQuad(anonymousEvent); fixture.Functions[0x02DF]();
+        Assert(PopQuad() == 0, "anonymous SetEvent failed");
+        PushQuad(namedEvent); PushQuad(anonymousEvent); PushQuad(2); PushQuad(0);
+        fixture.Functions[0x02E5]();
+        Assert(PopQuad() == 0 && PopQuad() == 2, "multiple wait returned wrong index");
+        for (int i = 0; i < 6; i++) PushQuad(namedEvent);
+        PushQuad(6); PushQuad(0); fixture.Functions[0x02E5]();
+        Assert(PopQuad() == 152 && PopQuad() == 0, "multiple wait did not reject too many handles");
+        PushQuad(0x80000000); PushQuad(0); fixture.Functions[0x02E5]();
+        Assert(PopQuad() == 87 && PopQuad() == 0, "multiple wait accepted an invalid count");
+
+        uint mutexName = Name("mind8-mutex");
+        PushQuad(mutexName); fixture.Functions[0x02E0]();
+        Assert(PopQuad() == 0, "mutex creation failed");
+        uint mutex = PopQuad();
+        PushQuad(mutexName); fixture.Functions[0x02E0]();
+        Assert(PopQuad() == 183 && PopQuad() == 0, "duplicate mutex was accepted");
+        PushQuad(mutexName); fixture.Functions[0x02E1]();
+        Assert(PopQuad() == 0 && PopQuad() == 1, "force mutex did not report existing mutex");
+        uint forcedMutex = PopQuad();
+        PushQuad(mutexName); fixture.Functions[0x02E2]();
+        Assert(PopQuad() == 0, "mutex open failed");
+        _ = PopQuad();
+        PushQuad(mutex); fixture.Functions[0x02E3]();
+        Assert(PopQuad() == 0, "mutex release failed");
+        WaitSingle(forcedMutex, 1);
+        PushQuad(forcedMutex); fixture.Functions[0x02E3]();
+        Assert(PopQuad() == 0, "acquired mutex release failed");
+        PushQuad(uint.MaxValue); PushQuad(0); fixture.Functions[0x02E4]();
+        Assert(PopQuad() == 6 && PopQuad() == 0, "invalid wait handle was accepted");
+    }
+    finally
+    {
+        foreach (uint id in handles.Keys.ToArray())
+        {
+            PushQuad(id); fixture.Functions[0x02CC](); _ = PopQuad();
+        }
+    }
+}
+
+static void TestWindowsNativeProcess()
+{
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "WaitForSingleObject")]
+    static extern uint WaitForNativeProcess(IntPtr handle, uint timeout);
+
+    DispatchFixture fixture = CreateDispatcher();
+    void PushQuad(uint value) { fixture.DataStack.PushUl(value); fixture.DataStack.PushUl(0); }
+    uint PopQuad()
+    {
+        Assert(fixture.DataStack.PopUl() == 0, "native process result has a nonzero high word");
+        return fixture.DataStack.PopUl();
+    }
+
+    if (!OperatingSystem.IsWindows())
+    {
+        bool unsupported = false;
+        try { fixture.Functions[0x02D6](); }
+        catch (PlatformNotSupportedException) { unsupported = true; }
+        Assert(unsupported, "native process did not report its unsupported platform");
+        return;
+    }
+
+    uint Command(string value) =>
+        fixture.McodePointer.AppendBytes([.. System.Text.Encoding.GetEncoding("shift_jis").GetBytes(value), 0]);
+    var handles = (Dictionary<uint, IntPtr>)typeof(Dispatcher)
+        .GetField("nativeHandles", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .GetValue(fixture.Dispatcher)!;
+    try
+    {
+        string commandInterpreter = Environment.GetEnvironmentVariable("ComSpec")
+            ?? throw new InvalidOperationException("ComSpec is unavailable.");
+        PushQuad(Command($"\"{commandInterpreter}\" /c exit 23")); PushQuad(0x08000000);
+        fixture.Functions[0x02D6]();
+        Assert(PopQuad() == 0, "CreateProcess failed");
+        uint processId = PopQuad();
+        uint handle = PopQuad();
+        Assert(processId != 0 && WaitForNativeProcess(handles[handle], 10000) == 0,
+            "created process did not exit within the timeout");
+        PushQuad(handle); fixture.Functions[0x02A3]();
+        Assert(PopQuad() == 0 && PopQuad() == 23, "process exit status mismatch");
+        PushQuad(handle); fixture.Functions[0x02CC]();
+        Assert(PopQuad() == 0, "process handle close failed");
+        PushQuad(handle); fixture.Functions[0x02A3]();
+        Assert(PopQuad() == 6 && PopQuad() == 0, "closed process handle was accepted");
+        PushQuad(Command("mind8-no-such-process-817354.exe")); PushQuad(0x08000000);
+        fixture.Functions[0x02D6]();
+        Assert(PopQuad() == 2 && PopQuad() == 0 && PopQuad() == 0,
+            "missing process returned incorrect results");
+    }
+    finally
+    {
+        foreach (uint id in handles.Keys.ToArray())
+        {
+            PushQuad(id); fixture.Functions[0x02CC](); _ = PopQuad();
+        }
+    }
+}
+
+static void TestWindowsHandleIo()
+{
+    DispatchFixture fixture = CreateDispatcher();
+    void PushQuad(uint value) { fixture.DataStack.PushUl(value); fixture.DataStack.PushUl(0); }
+    uint PopQuad()
+    {
+        Assert(fixture.DataStack.PopUl() == 0, "native handle result has a nonzero high word");
+        return fixture.DataStack.PopUl();
+    }
+
+    PushQuad(1024);
+    if (!OperatingSystem.IsWindows())
+    {
+        bool unsupported = false;
+        try { fixture.Functions[0x02CF](); }
+        catch (PlatformNotSupportedException) { unsupported = true; }
+        Assert(unsupported, "native pipe did not report its unsupported platform");
+        return;
+    }
+
+    var handles = (Dictionary<uint, IntPtr>)typeof(Dispatcher)
+        .GetField("nativeHandles", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .GetValue(fixture.Dispatcher)!;
+    string path = Path.Combine(Path.GetTempPath(), $"mind8-io-{Guid.NewGuid():N}.tmp");
+    try
+    {
+        fixture.Functions[0x02CF]();
+        Assert(PopQuad() == 0, "native pipe creation failed");
+        uint readPipe = PopQuad();
+        uint writePipe = PopQuad();
+        uint payload = fixture.McodePointer.AppendBytes([1, 2, 3]);
+        uint target = fixture.McodePointer.AppendBytes(new byte[8]);
+
+        void Write(ushort opcode, uint handle)
+        {
+            fixture.DataStack.PushUl(payload); fixture.DataStack.PushUl(3); PushQuad(handle);
+            fixture.Functions[opcode]();
+            Assert(PopQuad() == 0, "extended write failed");
+        }
+        void Read(ushort opcode, uint handle, uint size, uint expectedSize, uint expectedError)
+        {
+            fixture.DataStack.PushUl(target); fixture.DataStack.PushUl(size); PushQuad(handle);
+            fixture.Functions[opcode]();
+            Assert(PopQuad() == expectedError, "extended read error mismatch");
+            Assert(fixture.DataStack.PopUl() == expectedSize && fixture.DataStack.PopUl() == target,
+                "extended read string-info mismatch");
+        }
+        Write(0x02CB, writePipe);
+        Read(0x02C9, readPipe, 8, 3, 0);
+        Assert(fixture.McodePointer.GetUb(target, 3).SequenceEqual(new byte[] { 1, 2, 3 }),
+            "block read returned wrong data");
+        Write(0x02CB, writePipe);
+        Read(0x02C9, readPipe, 2, 0, 111);
+        Read(0x02C8, readPipe, 3, 3, 0);
+        Write(0x02CA, writePipe);
+        Read(0x02C7, readPipe, 8, 3, 0);
+        PushQuad(writePipe); fixture.Functions[0x02CC](); Assert(PopQuad() == 0, "pipe write close failed");
+        Read(0x02C8, readPipe, 3, 3, 109);
+        PushQuad(readPipe); fixture.Functions[0x02CC](); Assert(PopQuad() == 0, "pipe read close failed");
+        PushQuad(readPipe); fixture.Functions[0x02CC](); Assert(PopQuad() == 6, "closed handle was accepted");
+
+        uint filename = fixture.McodePointer.AppendBytes([.. System.Text.Encoding.Default.GetBytes(path), 0]);
+        PushQuad(filename); PushQuad(1); fixture.Functions[0x02D7]();
+        Assert(PopQuad() == 0, "CreateFile failed");
+        uint file = PopQuad();
+        Write(0x02CA, file);
+        PushQuad(file); fixture.Functions[0x02CC](); Assert(PopQuad() == 0, "file close failed");
+        PushQuad(filename); PushQuad(0); fixture.Functions[0x02D7]();
+        Assert(PopQuad() == 0, "CreateFile reopen failed");
+        file = PopQuad();
+        Read(0x02C8, file, 3, 3, 0);
+        Read(0x02C8, file, 3, 3, 38);
+        PushQuad(file); fixture.Functions[0x02CC](); Assert(PopQuad() == 0, "reopened file close failed");
+
+        fixture.Functions[0x02CD]();
+        PushQuad(0); fixture.Functions[0x02CF]();
+        Assert(PopQuad() == 0, "low-security pipe creation failed");
+        uint lowRead = PopQuad(), lowWrite = PopQuad();
+        PushQuad(lowRead); fixture.Functions[0x02CC](); Assert(PopQuad() == 0, "low-security read close failed");
+        PushQuad(lowWrite); fixture.Functions[0x02CC](); Assert(PopQuad() == 0, "low-security write close failed");
+        fixture.Functions[0x02CE]();
+    }
+    finally
+    {
+        foreach (uint id in handles.Keys.ToArray())
+        {
+            PushQuad(id);
+            fixture.Functions[0x02CC]();
+            _ = PopQuad();
+        }
+        if (File.Exists(path)) File.Delete(path);
+    }
 }
 
 static void TestSocketOpcodes()

@@ -1163,6 +1163,9 @@ namespace Mind8Kernel
             foreach (Socket socket in sockets.Values)
                 socket.Dispose();
             sockets.Clear();
+            foreach (IntPtr handle in nativeHandles.Values)
+                CloseNativeHandle(handle);
+            nativeHandles.Clear();
             foreach (IEnumerator<FileSystemInfo> enumerator in openDirectories.Values)
                 enumerator.Dispose();
             openDirectories.Clear();

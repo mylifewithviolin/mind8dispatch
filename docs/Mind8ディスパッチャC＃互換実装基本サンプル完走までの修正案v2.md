@@ -88,16 +88,16 @@ dotnet .\bin\Debug\net8.0\mind8dispatch.dll .\tests\fixtures\insertsort.mco
 
 | 分類 | 件数 | 全743件に対する割合 |
 | --- | ---: | ---: |
-| 未実装 | **39** | 5.25% |
-| 実装済未検証 | **160** | 21.53% |
-| 実装済検証済 | **544** | 73.22% |
+| 未実装 | **18** | 2.42% |
+| 実装済未検証 | **161** | 21.67% |
+| 実装済検証済 | **564** | 75.91% |
 | 合計 | **743** | 100.00% |
 
-登録状況の別集計: **登録なし39件 + 登録あり704件 = 743件**。
-登録あり704件の内訳: **実装済未検証160件 + 実装済検証済544件**。15件あった登録済み例外スタブはすべて実処理へ置き換えた。
-未実装は **登録なし39件**。登録数だけを実装数として扱わず、実処理の有無で分類する。
+登録状況の別集計: **登録なし18件 + 登録あり725件 = 743件**。
+登録あり725件の内訳: **実装済未検証161件 + 実装済検証済564件**。15件あった登録済み例外スタブはすべて実処理へ置き換えた。
+未実装は **登録なし18件**。登録数だけを実装数として扱わず、実処理の有無で分類する。
 
-検証済み544件は成功した命令単位の期待値照合で重複排除した件数であり、テスト件数131件とは異なる。最新の回帰テストでは131件と5つのfixtureが成功した。
+検証済み564件は成功した命令単位の期待値照合で重複排除した件数であり、テスト件数135件とは異なる。最新の回帰テストでは135件と5つのfixtureが成功した。
 5サンプルの完走だけを理由に、通過命令すべてを検証済みへ昇格させていない。
 割合の表示は小数第2位に丸めている。
 
@@ -105,7 +105,7 @@ dotnet .\bin\Debug\net8.0\mind8dispatch.dll .\tests\fixtures\insertsort.mco
 | --- | ---: | ---: | ---: | ---: |
 | 0x0010〜0x00FF | 0 | 112 | 128 | 240 |
 | 0x0100〜0x01FF | 0 | 18 | 238 | 256 |
-| 0x0200〜0x02F6 | 39 | 30 | 178 | 247 |
+| 0x0200〜0x02F6 | 18 | 31 | 198 | 247 |
 
 ### 3.1 区切り1で実装した既存スタブ15件
 
@@ -937,7 +937,7 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | `0x02A0` | `get_process_id` | [get_process_id](../CsFunctions3ker.cs) | 実装済検証済 | [process ID/wait test](../tests/Program.cs) |
 | `0x02A1` | `c_wait` | [C_wait](../CsFunctions3ker.cs) | 実装済検証済 | [process ID/wait test](../tests/Program.cs) |
 | `0x02A2` | `c_STILL_ACTIVE` | [C_STILL_ACTIVE](../CsFunctions3ker.cs#L251) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
-| `0x02A3` | `c_procstatus_2` | — | 未実装 | CreateProcessハンドル対応と合わせて実装予定 |
+| `0x02A3` | `c_procstatus_2` | [c_procstatus_2](../CsFunctionsWinHandles.cs) | 実装済検証済 | process終了コード・無効handle |
 | `0x02A4` | `c_WSAStartup` | [C_WSAStartup](../CsFunctionsSockets.cs) | 実装済検証済 | Windows loopbackテスト |
 | `0x02A5` | `c_WSACleanup` | [C_WSACleanup](../CsFunctionsSockets.cs) | 実装済検証済 | Windows loopbackテスト |
 | `0x02A6` | `c_gethostbyname` | [C_gethostbyname](../CsFunctionsSockets.cs) | 実装済検証済 | localhost |
@@ -970,40 +970,40 @@ MCOのLOCテーブル、単語呼出し、即値長、文字列リテラル長�
 | `0x02C1` | `c_API7` | — | 未実装 | 未登録 |
 | `0x02C2` | `c_API8` | — | 未実装 | 未登録 |
 | `0x02C3` | `c_API9` | — | 未実装 | 未登録 |
-| `0x02C4` | `c_isCRTyped` | — | 未実装 | 未登録 |
+| `0x02C4` | `c_isCRTyped` | [c_isCRTyped](../CsFunctionsConsoleInput.cs) | 実装済未検証 | 入力recordの集計はテスト済み。実console入力は未検証 |
 | `0x02C5` | `c_getErrorStringEx` | [c_getErrorStringEx](../CsFunctions3ker.cs) | 実装済検証済 | Windowsメッセージ・未存在番号 |
 | `0x02C6` | `c_freeErrorStringEx` | [c_freeErrorStringEx](../CsFunctions3ker.cs) | 実装済検証済 | ASCIZ解放・NULL |
-| `0x02C7` | `c_readFileEx` | — | 未実装 | 未登録 |
-| `0x02C8` | `c_readFixedSizeEx` | — | 未実装 | 未登録 |
-| `0x02C9` | `c_readBlockEx` | — | 未実装 | 未登録 |
-| `0x02CA` | `c_writeEx` | — | 未実装 | 未登録 |
-| `0x02CB` | `c_writeBlockEx` | — | 未実装 | 未登録 |
-| `0x02CC` | `c_closeHandle` | — | 未実装 | 未登録 |
+| `0x02C7` | `c_readFileEx` | [c_readFileEx](../CsFunctionsWinHandles.cs) | 実装済検証済 | pipe読み取り |
+| `0x02C8` | `c_readFixedSizeEx` | [c_readFixedSizeEx](../CsFunctionsWinHandles.cs) | 実装済検証済 | 固定長・EOF |
+| `0x02C9` | `c_readBlockEx` | [c_readBlockEx](../CsFunctionsWinHandles.cs) | 実装済検証済 | block・buffer不足 |
+| `0x02CA` | `c_writeEx` | [c_writeEx](../CsFunctionsWinHandles.cs) | 実装済検証済 | pipe・file |
+| `0x02CB` | `c_writeBlockEx` | [c_writeBlockEx](../CsFunctionsWinHandles.cs) | 実装済検証済 | 長さ付きblock |
+| `0x02CC` | `c_closeHandle` | [c_closeHandle](../CsFunctionsWinHandles.cs) | 実装済検証済 | close・無効handle |
 | `0x02CD` | `lowSecurityMode` | [LowSecurityMode](../CsFunctions3ker.cs#L9) | 実装済未検証 | 状態切替えのみ。OS操作の検証ではない |
 | `0x02CE` | `hiSecurityMode` | [HighSecurityMode](../CsFunctions3ker.cs#L10) | 実装済未検証 | 状態切替えのみ。OS操作の検証ではない |
-| `0x02CF` | `c_createAnonymousPipe` | — | 未実装 | 未登録 |
+| `0x02CF` | `c_createAnonymousPipe` | [c_createAnonymousPipe](../CsFunctionsWinHandles.cs) | 実装済検証済 | 通常・低security |
 | `0x02D0` | `c_CREATE_NEW_CONSOLE` | [C_CREATE_NEW_CONSOLE](../CsFunctions3ker.cs#L252) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
 | `0x02D1` | `c_DETACHED_PROCESS` | [C_DETACHED_PROCESS](../CsFunctions3ker.cs#L253) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
 | `0x02D2` | `c_HIGH_PRIORITY_CLASS` | [C_HIGH_PRIORITY_CLASS](../CsFunctions3ker.cs#L254) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
 | `0x02D3` | `c_IDLE_PRIORITY_CLASS` | [C_IDLE_PRIORITY_CLASS](../CsFunctions3ker.cs#L255) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
 | `0x02D4` | `c_NORMAL_PRIORITY_CLASS` | [C_NORMAL_PRIORITY_CLASS](../CsFunctions3ker.cs#L256) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
 | `0x02D5` | `c_REALTIME_PRIORITY_CLASS` | [C_REALTIME_PRIORITY_CLASS](../CsFunctions3ker.cs#L257) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
-| `0x02D6` | `c_CreateProcess` | — | 未実装 | 未登録 |
-| `0x02D7` | `c_CreateFile` | — | 未実装 | 未登録 |
+| `0x02D6` | `c_CreateProcess` | [c_CreateProcess](../CsFunctionsWinHandles.cs) | 実装済検証済 | process起動・未存在 |
+| `0x02D7` | `c_CreateFile` | [c_CreateFile](../CsFunctionsWinHandles.cs) | 実装済検証済 | 作成・既存open |
 | `0x02D8` | `c_CreateFileMapping` | — | 未実装 | 未登録 |
 | `0x02D9` | `c_OpenFileMapping` | — | 未実装 | 未登録 |
 | `0x02DA` | `c_MapViewOfFile` | — | 未実装 | 未登録 |
 | `0x02DB` | `c_UnmapViewOfFile` | — | 未実装 | 未登録 |
-| `0x02DC` | `c_CreateEvent` | — | 未実装 | 未登録 |
-| `0x02DD` | `c_CreateAnonymousEvent` | — | 未実装 | 未登録 |
-| `0x02DE` | `c_OpenEvent` | — | 未実装 | 未登録 |
-| `0x02DF` | `c_SetEvent` | — | 未実装 | 未登録 |
-| `0x02E0` | `c_CreateMutex` | — | 未実装 | 未登録 |
-| `0x02E1` | `c_CreateMutexForce` | — | 未実装 | 未登録 |
-| `0x02E2` | `c_OpenMutex` | — | 未実装 | 未登録 |
-| `0x02E3` | `c_ReleaseMutex` | — | 未実装 | 未登録 |
-| `0x02E4` | `c_WaitForSingleObject` | — | 未実装 | 未登録 |
-| `0x02E5` | `c_WaitForMultipleObject` | — | 未実装 | 未登録 |
+| `0x02DC` | `c_CreateEvent` | [c_CreateEvent](../CsFunctionsWinSync.cs) | 実装済検証済 | 作成・重複 |
+| `0x02DD` | `c_CreateAnonymousEvent` | [c_CreateAnonymousEvent](../CsFunctionsWinSync.cs) | 実装済検証済 | 作成・通知 |
+| `0x02DE` | `c_OpenEvent` | [c_OpenEvent](../CsFunctionsWinSync.cs) | 実装済検証済 | 既存event |
+| `0x02DF` | `c_SetEvent` | [c_SetEvent](../CsFunctionsWinSync.cs) | 実装済検証済 | 自動reset |
+| `0x02E0` | `c_CreateMutex` | [c_CreateMutex](../CsFunctionsWinSync.cs) | 実装済検証済 | 作成・重複 |
+| `0x02E1` | `c_CreateMutexForce` | [c_CreateMutexForce](../CsFunctionsWinSync.cs) | 実装済検証済 | 既存mutex |
+| `0x02E2` | `c_OpenMutex` | [c_OpenMutex](../CsFunctionsWinSync.cs) | 実装済検証済 | 既存mutex |
+| `0x02E3` | `c_ReleaseMutex` | [c_ReleaseMutex](../CsFunctionsWinSync.cs) | 実装済検証済 | 所有権の解放 |
+| `0x02E4` | `c_WaitForSingleObject` | [c_WaitForSingleObject](../CsFunctionsWinSync.cs) | 実装済検証済 | 通知・timeout・無効handle |
+| `0x02E5` | `c_WaitForMultipleObject` | [c_WaitForMultipleObject](../CsFunctionsWinSync.cs) | 実装済検証済 | 通知index・個数超過 |
 | `0x02E6` | `c_INFINITE` | [C_INFINITE](../CsFunctions3ker.cs#L258) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
 | `0x02E7` | `c_WAIT_OBJECT_0` | [C_WAIT_OBJECT_0](../CsFunctions3ker.cs#L259) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |
 | `0x02E8` | `c_WAIT_ABANDONED_0` | [C_WAIT_ABANDONED_0](../CsFunctions3ker.cs#L260) | 実装済未検証 | [tail opcode test](../tests/Program.cs#L3710) |

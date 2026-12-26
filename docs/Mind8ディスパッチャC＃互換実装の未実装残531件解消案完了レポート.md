@@ -1832,3 +1832,107 @@ DLL/APIとextended file I/O、process・同期handleの相互運用を正規C版
 ### 次の作業
 
 残るDLL/API、extended file I/O、process・同期handleを、相互運用と所有権を含めて実装する。
+
+## 区切り4-57: Windows handleと拡張I/O
+
+状態: **実装・個別期待値テスト完了**
+
+- `0x02C7`〜`0x02CC`、`0x02CF`、`0x02D7`を実装し、Windows handleを32-bit仮想番号と対応付けた。pipeとfileのReadFile/WriteFile、固定長、2-byte長さ付きblock、CloseHandleを扱う。
+- anonymous pipeは通常securityに加え、低securityモードのNULL DACLとhandle継承に対応する。残存handleはdispatcher終了時に解放する。
+- Windows上でpipe/file転送、blockサイズ超過、EOF、無効handle、通常・低securityのpipeを検証した。未対応OSでは明示的に例外とする。
+- 仮想handleはネイティブAPIへ直接渡せない。block読取り失敗時のC側未初期化長さは0として扱う。
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 31 |
+| 実装済未検証 | 160 |
+| 実装済検証済 | 552 |
+| 合計 | 743 |
+| C#登録数 | 712 |
+| 正規表に対する未登録数 | 31 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj -p:UseSharedCompilation=false` — **132/132成功**。5 fixtureを含む。
+- 正規C表との登録照合: 743件中712件登録、未登録31件。番号重複・名称不一致なし。
+
+### 次の作業
+
+既存handle表を利用してprocess、同期オブジェクトと共有メモリの契約を実装する。
+
+## 区切り4-58: Windows process handle
+
+状態: **実装・個別期待値テスト完了**
+
+- `0x02D6 c_CreateProcess`はANSIコマンドライン、creation flags、security属性、handle継承をWindows APIに渡し、process handle・PID・errorを返す。不要なthread handleは閉じる。
+- `0x02A3 c_procstatus_2`は同じ仮想handle表から実handleを解決し、終了コードまたはWindowsエラーを返す。正規Cソースの失敗分岐にある`GetLastError`関数ポインター返却は、意図されたエラー番号返却に補正した。
+- Windows上で子プロセスの終了コード、未存在プログラム、close後の無効handleを確認した。非Windowsでは非対応を明示する。
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 29 |
+| 実装済未検証 | 160 |
+| 実装済検証済 | 554 |
+| 合計 | 743 |
+| C#登録数 | 714 |
+| 正規表に対する未登録数 | 29 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj -p:UseSharedCompilation=false` — **133/133成功**。5 fixtureを含む。
+- 正規C表との登録照合: 743件中714件登録、未登録29件。番号重複・名称不一致なし。
+
+### 次の作業
+
+同じhandle表を使うevent/mutex/waitと共有メモリ、DLL/API命令を進める。
+
+## 区切り4-59: event・mutex・wait
+
+状態: **実装・個別期待値テスト完了**
+
+- `0x02DC`〜`0x02E5`の10命令をWindows APIで実装し、共通の仮想handle表とCloseHandleを利用する。eventはauto-reset、mutexは初期所有、重複作成とforce作成は正規版の戻り契約に従う。
+- 単一・最大5件の複数待機について通知番号、timeout、放棄、Windowsエラーを変換する。不正個数は明示的にエラーとし、6件以上は入力を消費してERROR_TOO_MANY_MUXWAITERSを返す。
+- Windows上で名前付きevent/mutexの作成・重複・open、通知・自動reset、所有権解放、待機index、個数超過と無効handleを確認した。非Windowsでは非対応を明示する。
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 19 |
+| 実装済未検証 | 160 |
+| 実装済検証済 | 564 |
+| 合計 | 743 |
+| C#登録数 | 724 |
+| 正規表に対する未登録数 | 19 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj -p:UseSharedCompilation=false` — **134/134成功**。初回はテスト用スタック容量不足だったため拡張し再実行した。5 fixtureを含む。
+- 正規C表との登録照合: 743件中724件登録、未登録19件。番号重複・名称不一致なし。
+
+### 次の作業
+
+共有メモリ、DLL/API、コンソール入力検査を実装する。共有メモリは仮想アドレス経由でも他プロセスとの即時共有を維持する必要がある。
+
+## 区切り4-60: console入力検査
+
+状態: **実装済未検証**
+
+- `0x02C4 c_isCRTyped`にWindows `PeekConsoleInputA`を追加した。先頭160件のkey-downを数え、Enterがあれば-1を返す。入力は消費しない。
+- key-down、key-up、他イベント、Enter、空配列の集計を合成recordで確認した。共有環境のconsole入力に干渉しないよう、実console上の入力取得は未検証であり、検証済みには分類しない。取得失敗・非Windowsは明示的に例外とする。
+
+| 項目 | 更新後 |
+| --- | ---: |
+| 未実装 | 18 |
+| 実装済未検証 | 161 |
+| 実装済検証済 | 564 |
+| 合計 | 743 |
+| C#登録数 | 725 |
+| 正規表に対する未登録数 | 18 |
+
+### 検証
+
+- `dotnet run --no-restore --project tests\McodeLoaderTests.csproj -p:UseSharedCompilation=false` — **135/135成功**。console record集計と5 fixtureを含む。
+- 正規C表との登録照合: 743件中725件登録、未登録18件。番号重複・名称不一致なし。
+
+### 次の作業
+
+共有メモリとDLL/APIの仮想アドレス・handle・ネイティブポインター間の相互運用を進める。
